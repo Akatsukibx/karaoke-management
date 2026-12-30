@@ -270,6 +270,7 @@ body.tv-body {
 .hud-icon-btn {
   width: 36px;
   height: 36px;
+  flex-shrink: 0;
   border-radius: var(--radius-sm);
   background: rgba(17, 17, 20, 0.9);
   border: 1px solid var(--border);
