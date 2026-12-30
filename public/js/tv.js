@@ -69,6 +69,7 @@ const pillBridgeLink = document.getElementById('pill-bridge-link');
 const extModal = document.getElementById('tv-ext-modal');
 const btnExtUseShare = document.getElementById('btn-ext-use-share');
 const btnExtModalClose = document.getElementById('btn-ext-modal-close');
+const btnCopyExtUrl = document.getElementById('btn-copy-ext-url');
 
 const nextTicker = document.getElementById('tv-next-ticker');
 const nextText = document.getElementById('tv-next-text');
@@ -765,6 +766,53 @@ btnExtModalClose.addEventListener('click', closeExtModal);
 extModal.addEventListener('click', (e) => {
   if (e.target === extModal) closeExtModal();
 });
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand below
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
+let copyResetTimer = null;
+if (btnCopyExtUrl) {
+  btnCopyExtUrl.addEventListener('click', async () => {
+    const text = btnCopyExtUrl.dataset.copy || 'chrome://extensions';
+    const labelEl = btnCopyExtUrl.querySelector('.copy-inline-label');
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      btnCopyExtUrl.classList.add('copied');
+      if (labelEl) labelEl.textContent = 'คัดลอกแล้ว';
+      showCenterToast('คัดลอกแล้ว', text);
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        btnCopyExtUrl.classList.remove('copied');
+        if (labelEl) labelEl.textContent = 'คัดลอก';
+      }, 1800);
+    } else {
+      showCenterToast('คัดลอกไม่สำเร็จ', 'เลือกข้อความแล้วกด Ctrl+C / Cmd+C');
+    }
+  });
+}
 
 btnKeyMenu.addEventListener('click', (e) => {
   e.stopPropagation();

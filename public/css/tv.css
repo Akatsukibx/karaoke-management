@@ -103,6 +103,8 @@ body.tv-body {
   font-weight: 600;
   letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .tv-lobby-actions {
@@ -482,6 +484,8 @@ body.tv-body {
   flex-direction: column;
   gap: 14px;
   box-shadow: var(--shadow-md);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .tv-modal-card h2 {
@@ -515,6 +519,44 @@ body.tv-body {
   border: 1px solid var(--border);
   font-size: 0.8rem;
   color: var(--text);
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.copy-code-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: baseline;
+}
+
+.copy-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.copy-inline-btn:hover {
+  background: var(--surface-hover);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--text);
+}
+
+.copy-inline-btn.copied {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.1);
+  color: var(--accent-ok);
 }
 
 .tv-modal-actions {
