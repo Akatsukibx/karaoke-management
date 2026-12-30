@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d14">
   <title>KaraokeTube — รีโมทมือถือ</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -13,13 +14,13 @@
 </head>
 <body class="remote-body">
   <main class="remote-app">
-    <!-- Top Header -->
+    <!-- Header -->
     <header class="remote-header">
       <div class="brand-row">
         <h1>🎤 <span class="gradient-text">KaraokeTube</span></h1>
         <span class="conn-chip">
           <span id="conn-dot" class="status-dot"></span>
-          <span id="conn-text">เชื่อมต่อ...</span>
+          <span id="conn-text">ห้อง: ----</span>
         </span>
       </div>
       <div class="header-actions">
@@ -28,10 +29,12 @@
       </div>
     </header>
 
-    <!-- TV status warning banner -->
-    <div id="tv-warning" class="glass-panel hidden" style="padding:10px 14px;border-color:rgba(245,158,11,0.5);font-size:0.84rem;color:#fde68a">
-      ⚠️ ยังไม่ได้กดปุ่ม "เริ่มเปิดจอคาราโอเกะ" บนจอทีวี — เพิ่มเพลงเข้าคิวรอไว้ได้เลย
-    </div>
+    <!-- Sign-in prompt bar (shown only when signed out) -->
+    <section id="auth-banner" class="glass-panel hidden" style="padding:14px;text-align:center">
+      <p style="margin:0 0 10px;font-size:0.9rem;color:var(--text-muted)">เข้าสู่ระบบด้วย Google เพื่อเชื่อมต่อห้องและสั่งเพลง</p>
+      <button id="btn-google-signin" class="btn btn-primary" style="width:100%">เข้าสู่ระบบด้วย Google</button>
+      <div id="auth-fallback" class="hidden" style="margin-top:10px"></div>
+    </section>
 
     <!-- Search Card -->
     <section class="search-card glass-panel">
@@ -49,7 +52,7 @@
       <div id="results-container" class="results-list hidden"></div>
     </section>
 
-    <!-- Now Playing & Key Control Deck -->
+    <!-- Now Playing & Key Deck -->
     <section class="now-card glass-panel">
       <div class="now-top">
         <img id="now-thumb" class="now-thumb hidden" alt="">
@@ -57,14 +60,6 @@
           <div class="now-label">กำลังเล่นตอนนี้</div>
           <div id="now-title" class="now-title">ยังไม่มีเพลง — พิมพ์ค้นหาด้านบนได้เลย</div>
           <div id="now-status" class="now-status"></div>
-        </div>
-      </div>
-
-      <div class="seek-wrap">
-        <input id="seek-slider" class="range-slider" type="range" min="0" max="100" value="0" disabled>
-        <div class="time-row">
-          <span id="time-current">0:00</span>
-          <span id="time-duration">0:00</span>
         </div>
       </div>
 
@@ -76,8 +71,8 @@
 
       <div class="key-deck">
         <div class="key-deck-header">
-          <span>🎹 ปรับคีย์เพลงแบบ Real-time</span>
-          <span>ความเร็วเท่าเดิม</span>
+          <span>🎹 ปรับคีย์เพลง</span>
+          <span id="bridge-status-text" style="color:var(--text-muted);font-size:0.78rem">กด − / + ได้เลย</span>
         </div>
         <div class="key-controls">
           <button id="btn-pitch-down" class="key-step-btn" aria-label="ลดคีย์">−</button>
@@ -88,6 +83,7 @@
           <button id="btn-pitch-up" class="key-step-btn" aria-label="เพิ่มคีย์">+</button>
           <button id="btn-pitch-reset" class="key-reset-btn">รีเซ็ต 0</button>
         </div>
+        <button id="btn-search-key" class="btn btn-ghost hidden" style="width:100%;padding:9px;font-size:0.84rem">🔍 หาคลิปคีย์นี้บน YouTube (สำหรับจอที่ไม่รองรับเปลี่ยนคีย์สด)</button>
       </div>
 
       <div class="volume-row">
@@ -105,10 +101,6 @@
       </div>
 
       <div id="queue-panel">
-        <div class="queue-header" style="margin-bottom:8px">
-          <span style="font-size:0.84rem;color:var(--text-muted)">รายการถัดไป</span>
-          <button id="btn-clear-queue" class="mini-btn danger hidden">ล้างคิว</button>
-        </div>
         <div id="queue-list" class="queue-list"></div>
       </div>
 
@@ -131,19 +123,7 @@
     </div>
   </div>
 
-  <!-- PIN Overlay -->
-  <section id="pin-overlay" class="pin-overlay hidden">
-    <form id="pin-form" class="pin-card glass-panel">
-      <h2>🔐 ใส่รหัสห้อง</h2>
-      <p>ดูรหัส 4 หลักบนหน้าจอทีวี หรือสแกน QR Code จากจอทีวีเพื่อเข้าได้เลยไม่ต้องพิมพ์</p>
-      <input id="pin-input" class="pin-input" type="tel" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
-      <div id="pin-error" class="pin-error"></div>
-      <button type="submit" class="btn btn-primary" style="width:100%">เข้าใช้งานรีโมท</button>
-    </form>
-  </section>
-
   <div id="toast" class="toast-banner"></div>
-
   <script type="module" src="/js/remote.js"></script>
 </body>
 </html>

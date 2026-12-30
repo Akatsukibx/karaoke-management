@@ -1,0 +1,253 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection rooms (ID: roomId matching ^[a-zA-Z0-9_-]{6,32}$)
+//   - roomId: string (required, immutable, matches document ID)
+//   - name: string (required, 1..80 chars)
+//   - ownerId: string (required, immutable, Firebase Auth UID)
+//   - ownerName: string (required, immutable, 1..80 chars, display name only - no email PII)
+//   - memberIds: list<string> (required, unique UIDs, size 1..50; owner may only keep/remove existing members)
+//   - bannedIds: list<string> (required, unique UIDs, size 0..50; owner-managed, blocks kicked users from rejoining)
+//   - currentSong: map | null (required; when map: queueId, videoId, title, channel, durationText, durationSec, thumbnail, requestedBy, requestedByUid)
+//   - playback: map (required: isPlaying bool, pitchSemitones int -6..6, volume int 0..100, isMuted bool, seekSeq int 0..1e9, seekTarget number 0..7200, showQr bool, pitchBridgeActive bool)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create/update)
+//
+// Subcollection rooms/{roomId}/queue (ID: auto-generated itemId)
+//   - roomId: string (required, immutable, matches parent roomId)
+//   - videoId: string (required, immutable, ^[a-zA-Z0-9_-]{6,20}$)
+//   - title: string (required, immutable, 1..200 chars)
+//   - channel: string (required, immutable, 0..120 chars)
+//   - durationText: string (required, immutable, 0..20 chars)
+//   - durationSec: number (required, immutable, 0..7200)
+//   - thumbnail: string (required, immutable, empty or valid https:// URL <= 500 chars)
+//   - status: string (required, 'queued' | 'played'; only 'queued' items are updatable)
+//   - order: number (required, 0..9007199254740991)
+//   - requestedBy: string (required, immutable, 1..80 chars, display name only - no email PII)
+//   - requestedByUid: string (required, immutable, == creator UID on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create/update)
+//
+// Access Matrix:
+// - rooms/{roomId}:
+//   - get: any signed-in user (join-by-room-code)
+//   - list: signed-in owner or member in memberIds (matches where('memberIds', 'array-contains', uid))
+//   - create: signed-in user where ownerId == uid, roomId == doc ID, memberIds == [uid], bannedIds == [], idle initial state
+//   - update: signed-in user; immutable fields unchanged; updatedAt == request.time; either:
+//             owner (staying in memberIds, subset of existing memberIds, bannedIds subset of existing members+banned, seekSeq step +0/+1, valid song attribution),
+//             existing member (currentSong, playback, updatedAt only, seekSeq step +0/+1, valid song attribution),
+//             or join-by-ID self-append to memberIds (+1 unique UID only, not in bannedIds)
+//   - delete: signed-in room owner only
+// - rooms/{roomId}/queue/{itemId}:
+//   - get, list: signed-in room member
+//   - create: signed-in room member with requestedByUid == uid, createdAt/updatedAt == request.time
+//   - update: signed-in room member (status, order, updatedAt only; resource.data.status == 'queued')
+//   - delete: signed-in room owner, or room member who created the item
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUrlOrEmpty(url) {
+      return url is string && url.size() <= 500
+        && (url.size() == 0 || url.matches("^https://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}(/.*)?$"));
+    }
+
+    function isValidRoomId(roomId) {
+      return roomId is string && roomId.size() >= 6 && roomId.size() <= 32
+        && roomId.matches("^[a-zA-Z0-9_-]{6,32}$");
+    }
+
+    function isValidVideoId(videoId) {
+      return videoId is string && videoId.size() >= 6 && videoId.size() <= 20
+        && videoId.matches("^[a-zA-Z0-9_-]{6,20}$");
+    }
+
+    function isValidCurrentSong(song) {
+      return song == null || (
+        song is map
+        && hasRequiredFields(song, ['queueId', 'videoId', 'title', 'channel', 'durationText', 'durationSec', 'thumbnail', 'requestedBy', 'requestedByUid'])
+        && hasOnlyAllowedFields(song, ['queueId', 'videoId', 'title', 'channel', 'durationText', 'durationSec', 'thumbnail', 'requestedBy', 'requestedByUid'])
+        && song.queueId is string && song.queueId.size() >= 1 && song.queueId.size() <= 128
+        && isValidVideoId(song.videoId)
+        && song.title is string && song.title.size() >= 1 && song.title.size() <= 200
+        && song.channel is string && song.channel.size() <= 120
+        && song.durationText is string && song.durationText.size() <= 20
+        && song.durationSec is number && song.durationSec >= 0 && song.durationSec <= 7200
+        && isValidUrlOrEmpty(song.thumbnail)
+        && song.requestedBy is string && song.requestedBy.size() >= 1 && song.requestedBy.size() <= 80
+        && song.requestedByUid is string && song.requestedByUid.size() >= 1 && song.requestedByUid.size() <= 128
+      );
+    }
+
+    function matchesQueueSong(roomId, song) {
+      let qPath = /databases/$(database)/documents/rooms/$(roomId)/queue/$(song.queueId);
+      return exists(qPath)
+        && get(qPath).data.requestedByUid == song.requestedByUid
+        && get(qPath).data.requestedBy == song.requestedBy;
+    }
+
+    function isValidSongAttribution(roomId, song) {
+      return song == null
+        || song == resource.data.currentSong
+        || song.requestedByUid == request.auth.uid
+        || matchesQueueSong(roomId, song);
+    }
+
+    function isValidPlayback(pb) {
+      return pb is map
+        && hasRequiredFields(pb, ['isPlaying', 'pitchSemitones', 'volume', 'isMuted', 'seekSeq', 'seekTarget', 'showQr', 'pitchBridgeActive'])
+        && hasOnlyAllowedFields(pb, ['isPlaying', 'pitchSemitones', 'volume', 'isMuted', 'seekSeq', 'seekTarget', 'showQr', 'pitchBridgeActive'])
+        && pb.isPlaying is bool
+        && pb.pitchSemitones is int && pb.pitchSemitones >= -6 && pb.pitchSemitones <= 6
+        && pb.volume is int && pb.volume >= 0 && pb.volume <= 100
+        && pb.isMuted is bool
+        && pb.seekSeq is int && pb.seekSeq >= 0 && pb.seekSeq <= 1000000000
+        && pb.seekTarget is number && pb.seekTarget >= 0 && pb.seekTarget <= 7200
+        && pb.showQr is bool
+        && pb.pitchBridgeActive is bool;
+    }
+
+    function isValidSeekStep() {
+      return request.resource.data.playback.seekSeq >= resource.data.playback.seekSeq
+        && request.resource.data.playback.seekSeq <= resource.data.playback.seekSeq + 1;
+    }
+
+    function isValidRoom(data, roomId) {
+      return hasRequiredFields(data, ['roomId', 'name', 'ownerId', 'ownerName', 'memberIds', 'bannedIds', 'currentSong', 'playback', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['roomId', 'name', 'ownerId', 'ownerName', 'memberIds', 'bannedIds', 'currentSong', 'playback', 'createdAt', 'updatedAt'])
+        && isValidRoomId(data.roomId)
+        && data.roomId == roomId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 50
+        && data.memberIds.size() == data.memberIds.toSet().size()
+        && data.bannedIds is list && data.bannedIds.size() <= 50
+        && data.bannedIds.size() == data.bannedIds.toSet().size()
+        && isValidCurrentSong(data.currentSong)
+        && isValidPlayback(data.playback)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQueueItem(data, roomId) {
+      return hasRequiredFields(data, ['roomId', 'videoId', 'title', 'channel', 'durationText', 'durationSec', 'thumbnail', 'status', 'order', 'requestedBy', 'requestedByUid', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['roomId', 'videoId', 'title', 'channel', 'durationText', 'durationSec', 'thumbnail', 'status', 'order', 'requestedBy', 'requestedByUid', 'createdAt', 'updatedAt'])
+        && data.roomId == roomId
+        && isValidVideoId(data.videoId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.channel is string && data.channel.size() <= 120
+        && data.durationText is string && data.durationText.size() <= 20
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && isValidUrlOrEmpty(data.thumbnail)
+        && data.status in ['queued', 'played']
+        && data.order is number && data.order >= 0 && data.order <= 9007199254740991
+        && data.requestedBy is string && data.requestedBy.size() >= 1 && data.requestedBy.size() <= 80
+        && data.requestedByUid is string && data.requestedByUid.size() >= 1 && data.requestedByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isRoomMember(roomId) {
+      let roomPath = /databases/$(database)/documents/rooms/$(roomId);
+      return exists(roomPath) && request.auth.uid in get(roomPath).data.memberIds;
+    }
+
+    function isRoomOwner(roomId) {
+      let roomPath = /databases/$(database)/documents/rooms/$(roomId);
+      return exists(roomPath) && get(roomPath).data.ownerId == request.auth.uid;
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds);
+
+      allow create: if isAuthenticated()
+        && isValidRoom(request.resource.data, roomId)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.bannedIds == []
+        && request.resource.data.currentSong == null
+        && request.resource.data.playback.isPlaying == false
+        && request.resource.data.playback.pitchSemitones == 0
+        && request.resource.data.playback.seekSeq == 0
+        && request.resource.data.playback.seekTarget == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAuthenticated()
+        && isValidRoom(request.resource.data, roomId)
+        && areImmutableFieldsUnchanged(['roomId', 'ownerId', 'ownerName', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.ownerId == request.auth.uid
+            && request.auth.uid in request.resource.data.memberIds
+            && !(request.auth.uid in request.resource.data.bannedIds)
+            && resource.data.memberIds.hasAll(request.resource.data.memberIds)
+            && resource.data.memberIds.toSet().union(resource.data.bannedIds.toSet()).hasAll(request.resource.data.bannedIds.toSet())
+            && isValidSeekStep()
+            && isValidSongAttribution(roomId, request.resource.data.currentSong)
+          )
+          || (
+            request.auth.uid in resource.data.memberIds
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentSong', 'playback', 'updatedAt'])
+            && isValidSeekStep()
+            && isValidSongAttribution(roomId, request.resource.data.currentSong)
+          )
+          || (
+            !(request.auth.uid in resource.data.memberIds)
+            && !(request.auth.uid in resource.data.bannedIds)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+            && request.resource.data.memberIds.size() == request.resource.data.memberIds.toSet().size()
+            && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([request.auth.uid].toSet())
+          )
+        );
+
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      match /queue/{itemId} {
+        allow get, list: if isAuthenticated() && isRoomMember(roomId);
+
+        allow create: if isAuthenticated()
+          && isRoomMember(roomId)
+          && isValidQueueItem(request.resource.data, roomId)
+          && request.resource.data.requestedByUid == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isAuthenticated()
+          && isRoomMember(roomId)
+          && resource.data.status == 'queued'
+          && isValidQueueItem(request.resource.data, roomId)
+          && areImmutableFieldsUnchanged(['roomId', 'videoId', 'title', 'channel', 'durationText', 'durationSec', 'thumbnail', 'requestedBy', 'requestedByUid', 'createdAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'order', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time;
+
+        allow delete: if isAuthenticated()
+          && (isRoomOwner(roomId) || (isRoomMember(roomId) && resource.data.requestedByUid == request.auth.uid));
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

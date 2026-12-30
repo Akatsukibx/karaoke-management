@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KaraokeTube — เชื่อมระบบเปลี่ยนคีย์สด</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/common.css">
+</head>
+<body class="hub-page" style="padding:20px">
+  <section class="glass-panel" style="max-width:440px;width:100%;padding:26px 24px;text-align:center;box-shadow:var(--shadow-lg)">
+    <div style="font-size:2.4rem;margin-bottom:6px">🎹</div>
+    <h1 style="margin:0 0 8px;font-size:1.5rem">เปลี่ยนคีย์เสียงสด</h1>
+    <p id="bridge-status" style="margin:0 0 18px;color:var(--text-muted);font-size:0.9rem;line-height:1.5">
+      กดปุ่มด้านล่าง แล้วเลือกแท็บ <strong>"จอทีวี"</strong> พร้อมติ๊กช่อง <strong>"แชร์เสียงแท็บ"</strong> (ใช้ได้บน Chrome / Edge บนคอมพิวเตอร์)
+    </p>
+
+    <div style="padding:14px;border-radius:16px;background:rgba(0,0,0,0.32);border:1px solid var(--border);margin-bottom:18px">
+      <div style="font-size:0.8rem;color:var(--text-muted)">คีย์ปัจจุบันจากมือถือ</div>
+      <div id="bridge-key" style="font-size:2.4rem;font-weight:800;color:var(--accent-cyan);font-variant-numeric:tabular-nums">0</div>
+      <div id="bridge-room" style="font-size:0.78rem;color:var(--text-muted)">ห้อง: ----</div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <button id="btn-auth" class="btn btn-ghost hidden">เข้าสู่ระบบด้วย Google</button>
+      <div id="auth-fallback" class="hidden"></div>
+      <button id="btn-capture" class="btn btn-primary">🎹 เชื่อมเสียงจากแท็บจอทีวี</button>
+      <button id="btn-stop" class="btn btn-ghost hidden">หยุดการเชื่อมต่อเสียง</button>
+    </div>
+
+    <p style="margin:16px 0 0;font-size:0.78rem;color:var(--text-muted);line-height:1.45">
+      เปิดหน้าต่างนี้ค้างไว้ด้านหลังระหว่างร้องเพลง ระบบจะปรับคีย์และระดับเสียงตามมือถือให้อัตโนมัติ (ความเร็วเพลงเท่าเดิม)
+    </p>
+  </section>
+
+  <script type="module" src="/js/pitch-bridge.js"></script>
+</body>
+</html>

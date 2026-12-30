@@ -1,8 +1,5 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import yts from 'yt-search';
 
-const execFileAsync = promisify(execFile);
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{6,20}$/;
 const KARAOKE_RE = /คาราโอเกะ|karaoke|backing\s*track|instrumental/i;
 const SHORTS_RE = /#shorts\b/i;
@@ -17,7 +14,7 @@ function formatDuration(sec) {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
-export function buildSearchQuery(rawQuery, filterMode = 'karaoke') {
+export function buildSearchQuery(rawQuery, filterMode = 'karaoke', pitch = 0) {
   const trimmed = String(rawQuery || '').trim();
   if (!trimmed) return '';
   const lower = trimmed.toLowerCase();
@@ -32,6 +29,12 @@ export function buildSearchQuery(rawQuery, filterMode = 'karaoke') {
     case 'male':
       if (trimmed.includes('คีย์ผู้ชาย')) return trimmed;
       return hasKaraokeWord ? `${trimmed} คีย์ผู้ชาย` : `${trimmed} คาราโอเกะ คีย์ผู้ชาย`;
+    case 'key': {
+      const p = Math.max(-6, Math.min(6, Math.round(Number(pitch) || 0)));
+      if (p === 0) return hasKaraokeWord ? trimmed : `${trimmed} คาราโอเกะ`;
+      const keyLabel = p > 0 ? `+${p}` : `${p}`;
+      return hasKaraokeWord ? `${trimmed} คีย์ ${keyLabel}` : `${trimmed} คาราโอเกะ คีย์ ${keyLabel}`;
+    }
     case 'karaoke':
     default:
       return hasKaraokeWord ? trimmed : `${trimmed} คาราโอเกะ`;
@@ -41,24 +44,21 @@ export function buildSearchQuery(rawQuery, filterMode = 'karaoke') {
 export function pickBestKaraokeResult(results, { karaokeOnly = true } = {}) {
   if (!Array.isArray(results) || results.length === 0) return null;
 
-  const nonLive = results.filter((item) => item && VIDEO_ID_RE.test(item.videoId));
-  if (nonLive.length === 0) return null;
+  const valid = results.filter((item) => item && VIDEO_ID_RE.test(item.videoId));
+  if (valid.length === 0) return null;
 
   let bestItem = null;
   let bestScore = -Infinity;
 
-  nonLive.forEach((item, index) => {
-    let score = 0;
+  valid.forEach((item, index) => {
+    let score = Math.max(0, 10 - index);
     const title = String(item.title || '');
     const dur = Number(item.durationSec) || 0;
 
-    // Slight preference for YouTube's natural ordering
-    score += Math.max(0, 10 - index);
-
-    if (dur > 0 && dur < 60) score -= 50; // Skip Shorts / teasers
+    if (dur > 0 && dur < 60) score -= 50;
     if (SHORTS_RE.test(title)) score -= 50;
-    if (dur > 900) score -= 40; // Skip long compilations / 1-hour mixes
-    if (dur >= 120 && dur <= 420) score += 8; // Typical song length
+    if (dur > 900) score -= 40;
+    if (dur >= 120 && dur <= 420) score += 8;
 
     if (karaokeOnly && KARAOKE_RE.test(title)) {
       score += 30;
@@ -70,7 +70,7 @@ export function pickBestKaraokeResult(results, { karaokeOnly = true } = {}) {
     }
   });
 
-  return bestItem || nonLive[0];
+  return bestItem || valid[0];
 }
 
 function normalizeYtSearchItem(video) {
@@ -79,64 +79,24 @@ function normalizeYtSearchItem(video) {
   const durationSec = Number(video?.seconds) || 0;
   return {
     videoId,
-    title: String(video?.title || videoId),
-    channel: String(video?.author?.name || ''),
-    durationText: String(video?.timestamp || formatDuration(durationSec)),
-    durationSec,
-    thumbnail: String(video?.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`),
+    title: String(video?.title || videoId).slice(0, 200),
+    channel: String(video?.author?.name || '').slice(0, 120),
+    durationText: String(video?.timestamp || formatDuration(durationSec)).slice(0, 20),
+    durationSec: Math.max(0, Math.min(7200, durationSec)),
+    thumbnail: String(video?.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`).slice(0, 500),
   };
 }
 
-function normalizeYtDlpEntry(entry) {
-  const videoId = String(entry?.id || '').trim();
-  if (!VIDEO_ID_RE.test(videoId)) return null;
-  const durationSec = Number(entry?.duration) || 0;
+export function createYoutubeSearcher({ ytSearchFn = yts } = {}) {
   return {
-    videoId,
-    title: String(entry?.title || videoId),
-    channel: String(entry?.channel || entry?.uploader || ''),
-    durationText: String(entry?.duration_string || formatDuration(durationSec)),
-    durationSec,
-    thumbnail: String(entry?.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`),
-  };
-}
-
-async function defaultYtDlpSearch(query, limit = 10) {
-  const safeLimit = Math.max(1, Math.min(20, Number(limit) || 10));
-  const { stdout } = await execFileAsync(
-    'yt-dlp',
-    ['--flat-playlist', '--dump-single-json', '--no-warnings', `ytsearch${safeLimit}:${query}`],
-    { timeout: 20000, maxBuffer: 5 * 1024 * 1024 },
-  );
-  const parsed = JSON.parse(stdout || '{}');
-  return Array.isArray(parsed.entries) ? parsed.entries : [];
-}
-
-export function createYoutubeSearcher({
-  ytSearchFn = yts,
-  execYtDlpSearchFn = defaultYtDlpSearch,
-} = {}) {
-  return {
-    async search(rawQuery, { filterMode = 'karaoke', limit = 10 } = {}) {
-      const query = buildSearchQuery(rawQuery, filterMode);
+    async search(rawQuery, { filterMode = 'karaoke', pitch = 0, limit = 12 } = {}) {
+      const query = buildSearchQuery(rawQuery, filterMode, pitch);
       if (!query) return { query: '', items: [] };
 
-      const safeLimit = Math.max(1, Math.min(20, Number(limit) || 10));
-      let items = [];
-
-      try {
-        const res = await ytSearchFn(query);
-        const videos = Array.isArray(res?.videos) ? res.videos : [];
-        items = videos.map(normalizeYtSearchItem).filter(Boolean).slice(0, safeLimit);
-      } catch {
-        items = [];
-      }
-
-      if (items.length === 0) {
-        const entries = await execYtDlpSearchFn(query, safeLimit);
-        items = entries.map(normalizeYtDlpEntry).filter(Boolean).slice(0, safeLimit);
-      }
-
+      const safeLimit = Math.max(1, Math.min(20, Number(limit) || 12));
+      const res = await ytSearchFn(query);
+      const videos = Array.isArray(res?.videos) ? res.videos : [];
+      const items = videos.map(normalizeYtSearchItem).filter(Boolean).slice(0, safeLimit);
       return { query, items };
     },
   };

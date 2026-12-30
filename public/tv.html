@@ -4,23 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KaraokeTube — จอทีวี</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/common.css">
   <link rel="stylesheet" href="/css/tv.css">
-  <script type="importmap">
-  {
-    "imports": {
-      "@soundtouchjs/interpolation-strategy-lanczos": "/vendor/soundtouch-lanczos/index.js"
-    }
-  }
-  </script>
 </head>
 <body class="tv-body">
-  <!-- Fullscreen Video Stage -->
+  <!-- Fullscreen YouTube Stage -->
   <div class="tv-stage">
-    <video id="karaoke-video" playsinline preload="auto"></video>
+    <div id="yt-player" style="width:100%;height:100%"></div>
   </div>
 
   <!-- Idle Lounge Screen -->
@@ -28,32 +22,35 @@
     <div class="tv-idle-card glass-panel">
       <div class="tv-idle-copy">
         <h1><span class="gradient-text">KaraokeTube</span></h1>
-        <p>สแกน QR Code ด้วยมือถือเพื่อค้นหาเพลงคาราโอเกะบน YouTube เพิ่มเข้าคิว เปลี่ยนคีย์แบบสดๆ และคุมจอทีวีได้ทันที</p>
+        <p>สแกน QR Code ด้วยมือถือเพื่อค้นหาเพลงคาราโอเกะบน YouTube จัดคิว ข้ามเพลง และปรับคีย์แบบสดๆ ได้เลย</p>
         <div class="tv-info-pills">
-          <span class="info-pill">🔑 รหัสห้อง: <strong id="idle-pin">----</strong></span>
-          <span class="info-pill"><span id="idle-conn-dot" class="status-dot"></span> <span id="idle-conn-text">กำลังเชื่อมต่อ...</span></span>
-          <span class="info-pill hidden" id="idle-tunnel-pill">🌐 โหมดออนไลน์ (Tunnel)</span>
-          <span class="info-pill">📱 มือถือเชื่อมต่อ: <strong id="idle-remote-count">0</strong></span>
+          <span class="info-pill">🔑 รหัสห้อง: <strong id="idle-room-code">----</strong></span>
+          <span class="info-pill"><span id="idle-conn-dot" class="status-dot"></span> <span id="idle-conn-text">รอเริ่มใช้งาน</span></span>
+          <span class="info-pill hidden" id="idle-bridge-pill">🎹 เปลี่ยนคีย์สดพร้อม</span>
         </div>
+        <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
+          <button id="btn-idle-start" class="btn btn-primary">🎤 เริ่มเปิดจอคาราโอเกะ</button>
+          <button id="btn-idle-bridge" class="btn btn-ghost">🎹 เปิดระบบเปลี่ยนคีย์สด</button>
+        </div>
+        <div id="idle-auth-fallback" class="hidden" style="margin-top:12px"></div>
       </div>
       <div class="tv-qr-big">
-        <img id="idle-qr-img" alt="QR Code สำหรับสแกนเข้ามือถือ">
+        <img id="idle-qr-img" alt="QR Code สำหรับสแกนเข้ามือถือ" class="hidden">
+        <div id="idle-qr-placeholder" style="width:210px;height:210px;display:flex;align-items:center;justify-content:center;color:#555;font-size:0.9rem;font-weight:600;text-align:center;padding:12px">กดเริ่มเปิดจอเพื่อสร้าง QR Code</div>
         <span>สแกนเพื่อเลือกเพลง</span>
       </div>
     </div>
   </section>
 
-  <!-- Downloading / Error Overlay -->
-  <section id="tv-loading" class="tv-loading hidden">
-    <div id="loading-bg" class="tv-loading-bg"></div>
+  <!-- Embed Error Overlay (e.g. YouTube error 101 / 150) -->
+  <section id="tv-error" class="tv-loading hidden">
     <div class="tv-loading-card glass-panel">
-      <h2 id="loading-title">กำลังเตรียมเพลง...</h2>
-      <p id="loading-subtitle">กำลังดึงวิดีโอจาก YouTube กรุณารอสักครู่</p>
-      <div class="progress-track">
-        <div id="loading-bar" class="progress-fill"></div>
-      </div>
+      <div style="font-size:2.4rem;margin-bottom:8px">⚠️</div>
+      <h2 id="error-title">คลิปนี้เล่นในกรอบเว็บไม่ได้</h2>
+      <p id="error-subtitle">เจ้าของคลิปอาจปิดการฝังวิดีโอนอก YouTube — กดข้ามเพลง หรือลองค้นหาเวอร์ชันคาราโอเกะอื่นจากมือถือครับ</p>
       <div class="tv-loading-actions">
-        <button id="btn-loading-skip" class="btn btn-ghost">⏭ ข้ามเพลงนี้</button>
+        <button id="btn-error-skip" class="btn btn-primary">⏭ ข้ามเพลงนี้</button>
+        <a id="btn-error-open-yt" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">เปิดบน YouTube</a>
       </div>
     </div>
   </section>
@@ -61,11 +58,12 @@
   <!-- Auto-fading Top HUD -->
   <header id="tv-top-hud" class="tv-top-hud">
     <div class="tv-now-playing">
-      <span class="tv-now-badge" id="hud-play-state">🎵 กำลังเล่น</span>
+      <span class="tv-now-badge" id="hud-play-state">🎤 พร้อมใช้งาน</span>
       <div class="tv-now-title" id="hud-title">รอเลือกเพลง</div>
     </div>
     <div class="tv-hud-right">
       <span id="key-badge" class="key-badge">Key: 0</span>
+      <button id="btn-pitch-bridge" class="btn btn-ghost" style="padding:7px 12px;font-size:0.84rem;border-radius:999px" title="เปิดหน้าต่างเปลี่ยนคีย์สด (Chrome/Edge)">🎹 เปลี่ยนคีย์สด</button>
       <button id="btn-toggle-qr" class="hud-icon-btn" title="ซ่อน/แสดง QR (Q)">📱</button>
       <button id="btn-fullscreen" class="hud-icon-btn" title="เต็มจอ (F)">⛶</button>
     </div>
@@ -77,45 +75,30 @@
       <span class="tv-next-label">ถัดไป:</span>
       <span id="tv-next-text" class="tv-next-text"></span>
     </div>
-    <div id="tv-qr-corner" class="tv-qr-corner">
+    <div id="tv-qr-corner" class="tv-qr-corner hidden">
       <img id="corner-qr-img" alt="QR Code เพิ่มเพลง">
-      <div class="qr-label">สแกนเพิ่มเพลง<br>PIN: <span id="corner-pin">----</span></div>
+      <div class="qr-label">สแกนเพิ่มเพลง<br>ห้อง: <span id="corner-room-code">----</span></div>
     </div>
   </div>
 
   <!-- Big Center HUD Toast -->
   <div id="tv-center-toast" class="tv-center-toast"></div>
 
-  <!-- 1-Click Audio Unlock Overlay -->
+  <!-- 1-Click Start / Sign-in Overlay when ?room= is set -->
   <section id="tv-unlock" class="tv-unlock hidden">
     <div class="tv-unlock-card glass-panel">
       <h1>🎤 พร้อมร้อง <span class="gradient-text">คาราโอเกะ</span> หรือยัง?</h1>
-      <p>คลิกปุ่มด้านล่าง 1 ครั้งเพื่อเปิดระบบเสียงและตัวเปลี่ยนคีย์แบบ Real-time จากนั้นปล่อยรอคำสั่งจากมือถือได้เลย</p>
+      <p id="unlock-desc">กดปุ่มด้านล่าง 1 ครั้งเพื่อเปิดระบบเสียง YouTube และรับคำสั่งจากมือถือ</p>
       <button id="btn-unlock" class="btn btn-primary tv-unlock-btn">🎤 เริ่มเปิดจอคาราโอเกะ</button>
+      <div id="unlock-auth-fallback" class="hidden" style="margin-top:14px"></div>
       <div class="tv-unlock-meta">
-        <div class="tv-qr-corner" style="pointer-events:none">
-          <img id="unlock-qr-img" alt="QR Code" style="width:116px;height:116px">
-          <div class="qr-label">สแกนเข้ามือถือ</div>
-        </div>
-        <div style="text-align:left;max-width:340px">
-          <div class="info-pill" style="margin-bottom:8px">🔑 รหัสห้อง: <strong id="unlock-pin">----</strong></div>
-          <div style="font-size:0.86rem;color:var(--text-muted);word-break:break-all" id="unlock-url"></div>
-        </div>
+        <div class="info-pill">🔑 รหัสห้อง: <strong id="unlock-room-code">----</strong></div>
+        <button id="btn-unlock-bridge" class="btn btn-ghost" style="padding:8px 14px;font-size:0.88rem">🎹 เปิดระบบเปลี่ยนคีย์สด</button>
       </div>
     </div>
   </section>
 
-  <!-- PIN Lock Overlay -->
-  <section id="pin-overlay" class="pin-overlay hidden">
-    <form id="pin-form" class="pin-card glass-panel">
-      <h2>🔐 ใส่รหัสห้องคาราโอเกะ</h2>
-      <p>ดูรหัส 4 หลักได้จากหน้าต่าง Terminal บน MacBook หรือสแกนลิงก์ที่มีรหัสห้อง</p>
-      <input id="pin-input" class="pin-input" type="tel" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
-      <div id="pin-error" class="pin-error"></div>
-      <button type="submit" class="btn btn-primary" style="width:100%">เข้าสู่หน้าจอทีวี</button>
-    </form>
-  </section>
-
+  <script src="https://www.youtube.com/iframe_api"></script>
   <script type="module" src="/js/tv.js"></script>
 </body>
 </html>

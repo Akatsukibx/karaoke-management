@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KaraokeTube — ศูนย์ควบคุม</title>
+  <title>KaraokeTube — คาราโอเกะออนไลน์</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -12,37 +13,38 @@
 <body class="hub-page">
   <div class="hub-header">
     <h1>🎤 <span class="gradient-text">KaraokeTube</span></h1>
-    <p>คาราโอเกะ YouTube ส่วนตัว • เปลี่ยนคีย์ได้สดๆ • สั่งผ่านมือถือ</p>
+    <p>คาราโอเกะ YouTube ออนไลน์ • เปิดจอทีวีได้ทุกที่ • สั่งผ่านมือถือแบบ Real-time</p>
+    <div style="margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap">
+      <span id="user-badge" class="hidden" style="font-size:0.9rem;color:var(--accent-cyan);font-weight:600"></span>
+      <button id="btn-auth-toggle" class="btn btn-ghost" style="padding:7px 14px;font-size:0.86rem">เข้าสู่ระบบด้วย Google</button>
+    </div>
+    <div id="auth-fallback" class="hidden" style="margin-top:10px"></div>
   </div>
 
   <div class="hub-grid">
     <div class="hub-card glass-panel">
       <div class="icon">📺</div>
-      <h2>หน้าจอทีวี (/tv)</h2>
-      <p>เปิดบนคอมอีกเครื่องที่ต่อทีวีหรือลำโพง ไม่ต้องลงโปรแกรมเสริม แค่กดเริ่ม 1 ครั้งแล้วรอรับคำสั่งจากมือถือ</p>
-      <a id="link-tv" href="/tv" class="btn btn-primary">เปิดจอทีวี</a>
+      <h2>สร้างห้องเปิดจอทีวี</h2>
+      <p>เปิดบนคอมที่ต่อทีวีหรือลำโพง ระบบจะสร้าง QR Code ให้เพื่อนสแกนเพิ่มเพลงจากมือถือได้ทันที พร้อมโหมดเปลี่ยนคีย์สดบน Chrome/Edge</p>
+      <input id="room-name-input" type="text" maxlength="80" placeholder="ชื่อห้อง (เช่น ปาร์ตี้บ้านดุสิต)" style="padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:rgba(0,0,0,0.3);font-size:0.95rem;outline:none">
+      <button id="btn-create-room" class="btn btn-primary">สร้างห้อง & เปิดจอทีวี</button>
     </div>
 
     <div class="hub-card glass-panel">
       <div class="icon">📱</div>
-      <h2>รีโมทมือถือ (/remote)</h2>
-      <p>พิมพ์ชื่อเพลงคาราโอเกะ กด "จัดให้เลย" เพิ่มคิว ข้ามเพลง หยุด/เล่น และเปลี่ยนคีย์ −6 ถึง +6 แบบ Real-time</p>
-      <a id="link-remote" href="/remote" class="btn btn-cyan">เปิดรีโมทมือถือ</a>
+      <h2>เข้าร่วมห้องด้วยรหัส</h2>
+      <p>กรอกรหัสห้องจากหน้าจอทีวี เพื่อเปิดรีโมทมือถือ ค้นหาคาราโอเกะ กด "จัดให้เลย" ข้ามเพลง หยุด/เล่น และปรับคีย์เพลง</p>
+      <input id="join-code-input" type="text" maxlength="32" placeholder="รหัสห้อง (เช่น K-AB12CD)" style="padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:rgba(0,0,0,0.3);font-size:0.95rem;text-transform:uppercase;outline:none">
+      <button id="btn-join-room" class="btn btn-cyan">เปิดรีโมทเข้าห้อง</button>
     </div>
   </div>
 
-  <div class="hub-footer">
-    หากมีรหัสห้อง (PIN) ต่อท้ายลิงก์ ระบบจะพกรหัสไปยังหน้าจอที่เลือกให้อัตโนมัติ
-  </div>
+  <section id="my-rooms-section" class="glass-panel hidden" style="width:100%;max-width:780px;margin-top:22px;padding:20px 22px">
+    <h3 style="margin:0 0 12px;font-size:1.05rem">ห้องล่าสุดของฉัน</h3>
+    <div id="my-rooms-list" style="display:flex;flex-direction:column;gap:8px"></div>
+  </section>
 
-  <script>
-    const params = new URLSearchParams(window.location.search);
-    const pin = params.get('pin');
-    if (pin) {
-      const q = `?pin=${encodeURIComponent(pin)}`;
-      document.getElementById('link-tv').href = `/tv${q}`;
-      document.getElementById('link-remote').href = `/remote${q}`;
-    }
-  </script>
+  <div id="toast" class="toast-banner"></div>
+  <script type="module" src="/js/home.js"></script>
 </body>
 </html>
