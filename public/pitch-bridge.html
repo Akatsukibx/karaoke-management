@@ -14,25 +14,44 @@
   <section class="glass-panel" style="max-width:440px;width:100%;padding:26px 24px;text-align:center;box-shadow:var(--shadow-lg)">
     <div style="font-size:2.4rem;margin-bottom:6px">🎹</div>
     <h1 style="margin:0 0 8px;font-size:1.5rem">เปลี่ยนคีย์เสียงสด</h1>
-    <p id="bridge-status" style="margin:0 0 18px;color:var(--text-muted);font-size:0.9rem;line-height:1.5">
-      กดปุ่มด้านล่าง แล้วเลือกแท็บ <strong>"จอทีวี"</strong> พร้อมติ๊กช่อง <strong>"แชร์เสียงแท็บ"</strong> (ใช้ได้บน Chrome / Edge บนคอมพิวเตอร์)
+    <p id="bridge-status" style="margin:0 0 14px;color:var(--text-muted);font-size:0.9rem;line-height:1.5">
+      เชื่อมเสียงจากแท็บจอทีวีเพื่อปรับคีย์เพลงสด (ใช้ได้บน Chrome / Edge บนคอมพิวเตอร์)
     </p>
 
-    <div style="padding:14px;border-radius:16px;background:rgba(0,0,0,0.32);border:1px solid var(--border);margin-bottom:18px">
+    <div style="text-align:left;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid var(--border);margin-bottom:16px;font-size:0.84rem;line-height:1.55;color:var(--text-muted)">
+      <div><strong style="color:var(--text)">1.</strong> กดปุ่ม <strong>"เชื่อมเสียงจากแท็บจอทีวี"</strong> ด้านล่าง</div>
+      <div><strong style="color:var(--text)">2.</strong> เลือกแท็บ Chrome <strong>"KaraokeTube — จอทีวี"</strong> ตรวจว่าติ๊ก <strong>"แชร์เสียงแท็บ"</strong> แล้วกด <strong>แชร์</strong></div>
+    </div>
+
+    <div style="padding:14px;border-radius:16px;background:rgba(0,0,0,0.32);border:1px solid var(--border);margin-bottom:14px">
       <div style="font-size:0.8rem;color:var(--text-muted)">คีย์ปัจจุบันจากมือถือ</div>
       <div id="bridge-key" style="font-size:2.4rem;font-weight:800;color:var(--accent-cyan);font-variant-numeric:tabular-nums">0</div>
+      <div style="display:flex;justify-content:center;gap:8px;margin:10px 0 8px">
+        <button id="btn-bridge-down" class="btn btn-ghost" style="padding:6px 14px;font-size:0.9rem" disabled>−1</button>
+        <button id="btn-bridge-reset" class="btn btn-ghost" style="padding:6px 12px;font-size:0.82rem" disabled>รีเซ็ต 0</button>
+        <button id="btn-bridge-up" class="btn btn-ghost" style="padding:6px 14px;font-size:0.9rem" disabled>+1</button>
+      </div>
       <div id="bridge-room" style="font-size:0.78rem;color:var(--text-muted)">ห้อง: ----</div>
     </div>
+
+    <div id="audio-meter-wrap" class="hidden" style="margin-bottom:14px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.28);border:1px solid var(--border);text-align:left">
+      <div id="audio-meter-label" style="font-size:0.8rem;color:var(--text-muted);margin-bottom:6px">🔇 รอเสียงเพลงจากแท็บจอทีวี</div>
+      <div style="height:8px;border-radius:999px;background:rgba(255,255,255,0.1);overflow:hidden">
+        <div id="audio-meter-fill" style="height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--accent-green,#22c55e),var(--accent-cyan));transition:width 0.12s linear"></div>
+      </div>
+    </div>
+
+    <div id="bridge-warning" class="hidden" style="margin-bottom:14px;padding:10px 12px;border-radius:12px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.55);color:#fde68a;font-size:0.82rem;line-height:1.45;text-align:left"></div>
 
     <div style="display:flex;flex-direction:column;gap:10px">
       <button id="btn-auth" class="btn btn-ghost hidden">เข้าสู่ระบบด้วย Google</button>
       <div id="auth-fallback" class="hidden"></div>
-      <button id="btn-capture" class="btn btn-primary">🎹 เชื่อมเสียงจากแท็บจอทีวี</button>
+      <button id="btn-capture" class="btn btn-primary" disabled>🎹 เชื่อมเสียงจากแท็บจอทีวี</button>
       <button id="btn-stop" class="btn btn-ghost hidden">หยุดการเชื่อมต่อเสียง</button>
     </div>
 
     <p style="margin:16px 0 0;font-size:0.78rem;color:var(--text-muted);line-height:1.45">
-      เปิดหน้าต่างนี้ค้างไว้ด้านหลังระหว่างร้องเพลง ระบบจะปรับคีย์และระดับเสียงตามมือถือให้อัตโนมัติ (ความเร็วเพลงเท่าเดิม)
+      เปิดแท็บนี้ค้างไว้ด้านหลังระหว่างร้องเพลง ระบบจะปรับคีย์และระดับเสียงตามมือถือให้อัตโนมัติ (ความเร็วเพลงเท่าเดิม)
     </p>
   </section>
 

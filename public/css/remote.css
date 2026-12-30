@@ -403,6 +403,16 @@ body.remote-body {
   font-weight: 700;
 }
 
+.bridge-warning-box {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 /* Volume */
 .volume-row {
   display: flex;

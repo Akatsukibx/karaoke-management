@@ -43,6 +43,7 @@ const btnPitchUp = document.getElementById('btn-pitch-up');
 const btnPitchReset = document.getElementById('btn-pitch-reset');
 const keyValue = document.getElementById('key-value');
 const keyHint = document.getElementById('key-hint');
+const bridgeWarningBox = document.getElementById('bridge-warning-box');
 const btnSearchKey = document.getElementById('btn-search-key');
 
 const btnMute = document.getElementById('btn-mute');
@@ -232,12 +233,19 @@ function renderRoom() {
   btnPitchReset.disabled = pitch === 0;
 
   if (bridgeActive) {
-    bridgeStatusText.textContent = '● เปลี่ยนคีย์สดพร้อมใช้งาน';
+    bridgeStatusText.textContent = '● เปลี่ยนคีย์สดเปิดอยู่';
     bridgeStatusText.style.color = 'var(--accent-green)';
+    bridgeWarningBox.classList.add('hidden');
     btnSearchKey.classList.add('hidden');
   } else {
-    bridgeStatusText.textContent = 'เปิด "เปลี่ยนคีย์สด" บนจอทีวีเพื่อปรับเสียงทันที';
-    bridgeStatusText.style.color = 'var(--text-muted)';
+    bridgeStatusText.textContent = '○ ยังไม่ได้เชื่อมเสียงบนจอทีวี';
+    bridgeStatusText.style.color = '#fbbf24';
+    if (pitch !== 0) {
+      bridgeWarningBox.textContent = '⚠️ จอทีวียังไม่ได้เปิด "เปลี่ยนคีย์สด" — เสียงเพลงจะยังเป็นคีย์เดิมจนกว่าจะกดปุ่ม 🎹 เปลี่ยนคีย์สด บนหน้าจอ Chrome ของคอมพิวเตอร์ (หรือกดหาคลิปคีย์นี้ด้านล่าง)';
+      bridgeWarningBox.classList.remove('hidden');
+    } else {
+      bridgeWarningBox.classList.add('hidden');
+    }
     btnSearchKey.classList.toggle('hidden', !(song && pitch !== 0));
     if (song && pitch !== 0) {
       btnSearchKey.textContent = `🔍 หาคลิป “คีย์ ${formatKey(pitch)}” ของเพลงนี้บน YouTube`;
@@ -471,11 +479,19 @@ btnSkip.addEventListener('click', () => {
 
 btnPitchDown.addEventListener('click', () => {
   if (!roomData) return;
-  updateRoomPlayback(roomId, { pitchSemitones: (roomData.playback?.pitchSemitones || 0) - 1 }).catch(() => {});
+  const currentPitch = Number(roomData.playback?.pitchSemitones) || 0;
+  if (!roomData.playback?.pitchBridgeActive && currentPitch === 0) {
+    showToast('กดปุ่ม 🎹 เปลี่ยนคีย์สด บนหน้าจอ Chrome ของคอม 1 ครั้ง เพื่อให้เสียงเปลี่ยนจริง', 'info');
+  }
+  updateRoomPlayback(roomId, { pitchSemitones: currentPitch - 1 }).catch(() => {});
 });
 btnPitchUp.addEventListener('click', () => {
   if (!roomData) return;
-  updateRoomPlayback(roomId, { pitchSemitones: (roomData.playback?.pitchSemitones || 0) + 1 }).catch(() => {});
+  const currentPitch = Number(roomData.playback?.pitchSemitones) || 0;
+  if (!roomData.playback?.pitchBridgeActive && currentPitch === 0) {
+    showToast('กดปุ่ม 🎹 เปลี่ยนคีย์สด บนหน้าจอ Chrome ของคอม 1 ครั้ง เพื่อให้เสียงเปลี่ยนจริง', 'info');
+  }
+  updateRoomPlayback(roomId, { pitchSemitones: currentPitch + 1 }).catch(() => {});
 });
 btnPitchReset.addEventListener('click', () => {
   updateRoomPlayback(roomId, { pitchSemitones: 0 }).catch(() => {});
