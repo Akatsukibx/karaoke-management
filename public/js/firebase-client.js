@@ -625,3 +625,25 @@ export async function bumpQueueSongToTop(roomId, itemId, currentQueue = []) {
     handleFirestoreError(err, OperationType.UPDATE, `rooms/${roomId}/queue/${itemId}`);
   }
 }
+
+export async function deleteRoom(roomId) {
+  if (!isValidRoomId(roomId)) {
+    throw new Error('รหัสห้องไม่ถูกต้อง');
+  }
+  const { db } = await getFirebaseClients();
+  const roomRef = doc(db, 'rooms', roomId);
+  try {
+    const qSnap = await getDocs(collection(db, 'rooms', roomId, 'queue'));
+    // Delete queue/history docs before parent room so isRoomOwner() still passes in rules
+    for (let i = 0; i < qSnap.docs.length; i += 450) {
+      const batch = writeBatch(db);
+      for (const d of qSnap.docs.slice(i, i + 450)) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+    }
+    await deleteDoc(roomRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `rooms/${roomId}`);
+  }
+}

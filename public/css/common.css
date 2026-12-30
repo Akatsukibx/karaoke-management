@@ -365,8 +365,41 @@ svg {
 
 .room-row-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.room-action-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+}
+
+.room-delete-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  flex-shrink: 0;
+}
+
+.room-delete-btn:hover:not(:disabled) {
+  background: rgba(224, 93, 93, 0.12);
+  border-color: rgba(224, 93, 93, 0.45);
+  color: var(--danger);
+}
+
+.room-delete-btn.confirming {
+  width: auto;
+  padding: 0 9px;
+  background: rgba(224, 93, 93, 0.16);
+  border-color: rgba(224, 93, 93, 0.55);
+  color: var(--danger);
+  font-weight: 600;
 }
 
 /* Pitch Bridge compact view */
