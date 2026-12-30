@@ -368,6 +368,7 @@ body.tv-body {
 }
 
 .tv-qr-corner {
+  margin-left: auto;
   pointer-events: auto;
   background: rgba(255, 255, 255, 0.96);
   color: #0b0d14;
