@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KaraokeTube — ศูนย์ควบคุม</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/common.css">
+</head>
+<body class="hub-page">
+  <div class="hub-header">
+    <h1>🎤 <span class="gradient-text">KaraokeTube</span></h1>
+    <p>คาราโอเกะ YouTube ส่วนตัว • เปลี่ยนคีย์ได้สดๆ • สั่งผ่านมือถือ</p>
+  </div>
+
+  <div class="hub-grid">
+    <div class="hub-card glass-panel">
+      <div class="icon">📺</div>
+      <h2>หน้าจอทีวี (/tv)</h2>
+      <p>เปิดบนคอมอีกเครื่องที่ต่อทีวีหรือลำโพง ไม่ต้องลงโปรแกรมเสริม แค่กดเริ่ม 1 ครั้งแล้วรอรับคำสั่งจากมือถือ</p>
+      <a id="link-tv" href="/tv" class="btn btn-primary">เปิดจอทีวี</a>
+    </div>
+
+    <div class="hub-card glass-panel">
+      <div class="icon">📱</div>
+      <h2>รีโมทมือถือ (/remote)</h2>
+      <p>พิมพ์ชื่อเพลงคาราโอเกะ กด "จัดให้เลย" เพิ่มคิว ข้ามเพลง หยุด/เล่น และเปลี่ยนคีย์ −6 ถึง +6 แบบ Real-time</p>
+      <a id="link-remote" href="/remote" class="btn btn-cyan">เปิดรีโมทมือถือ</a>
+    </div>
+  </div>
+
+  <div class="hub-footer">
+    หากมีรหัสห้อง (PIN) ต่อท้ายลิงก์ ระบบจะพกรหัสไปยังหน้าจอที่เลือกให้อัตโนมัติ
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const pin = params.get('pin');
+    if (pin) {
+      const q = `?pin=${encodeURIComponent(pin)}`;
+      document.getElementById('link-tv').href = `/tv${q}`;
+      document.getElementById('link-remote').href = `/remote${q}`;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KaraokeTube — จอทีวี</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/common.css">
+  <link rel="stylesheet" href="/css/tv.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "@soundtouchjs/interpolation-strategy-lanczos": "/vendor/soundtouch-lanczos/index.js"
+    }
+  }
+  </script>
+</head>
+<body class="tv-body">
+  <!-- Fullscreen Video Stage -->
+  <div class="tv-stage">
+    <video id="karaoke-video" playsinline preload="auto"></video>
+  </div>
+
+  <!-- Idle Lounge Screen -->
+  <section id="tv-idle" class="tv-idle">
+    <div class="tv-idle-card glass-panel">
+      <div class="tv-idle-copy">
+        <h1><span class="gradient-text">KaraokeTube</span></h1>
+        <p>สแกน QR Code ด้วยมือถือเพื่อค้นหาเพลงคาราโอเกะบน YouTube เพิ่มเข้าคิว เปลี่ยนคีย์แบบสดๆ และคุมจอทีวีได้ทันที</p>
+        <div class="tv-info-pills">
+          <span class="info-pill">🔑 รหัสห้อง: <strong id="idle-pin">----</strong></span>
+          <span class="info-pill"><span id="idle-conn-dot" class="status-dot"></span> <span id="idle-conn-text">กำลังเชื่อมต่อ...</span></span>
+          <span class="info-pill hidden" id="idle-tunnel-pill">🌐 โหมดออนไลน์ (Tunnel)</span>
+          <span class="info-pill">📱 มือถือเชื่อมต่อ: <strong id="idle-remote-count">0</strong></span>
+        </div>
+      </div>
+      <div class="tv-qr-big">
+        <img id="idle-qr-img" alt="QR Code สำหรับสแกนเข้ามือถือ">
+        <span>สแกนเพื่อเลือกเพลง</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Downloading / Error Overlay -->
+  <section id="tv-loading" class="tv-loading hidden">
+    <div id="loading-bg" class="tv-loading-bg"></div>
+    <div class="tv-loading-card glass-panel">
+      <h2 id="loading-title">กำลังเตรียมเพลง...</h2>
+      <p id="loading-subtitle">กำลังดึงวิดีโอจาก YouTube กรุณารอสักครู่</p>
+      <div class="progress-track">
+        <div id="loading-bar" class="progress-fill"></div>
+      </div>
+      <div class="tv-loading-actions">
+        <button id="btn-loading-skip" class="btn btn-ghost">⏭ ข้ามเพลงนี้</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Auto-fading Top HUD -->
+  <header id="tv-top-hud" class="tv-top-hud">
+    <div class="tv-now-playing">
+      <span class="tv-now-badge" id="hud-play-state">🎵 กำลังเล่น</span>
+      <div class="tv-now-title" id="hud-title">รอเลือกเพลง</div>
+    </div>
+    <div class="tv-hud-right">
+      <span id="key-badge" class="key-badge">Key: 0</span>
+      <button id="btn-toggle-qr" class="hud-icon-btn" title="ซ่อน/แสดง QR (Q)">📱</button>
+      <button id="btn-fullscreen" class="hud-icon-btn" title="เต็มจอ (F)">⛶</button>
+    </div>
+  </header>
+
+  <!-- Bottom Ticker & QR Corner -->
+  <div class="tv-bottom-bar">
+    <div id="tv-next-ticker" class="tv-next-ticker hidden">
+      <span class="tv-next-label">ถัดไป:</span>
+      <span id="tv-next-text" class="tv-next-text"></span>
+    </div>
+    <div id="tv-qr-corner" class="tv-qr-corner">
+      <img id="corner-qr-img" alt="QR Code เพิ่มเพลง">
+      <div class="qr-label">สแกนเพิ่มเพลง<br>PIN: <span id="corner-pin">----</span></div>
+    </div>
+  </div>
+
+  <!-- Big Center HUD Toast -->
+  <div id="tv-center-toast" class="tv-center-toast"></div>
+
+  <!-- 1-Click Audio Unlock Overlay -->
+  <section id="tv-unlock" class="tv-unlock hidden">
+    <div class="tv-unlock-card glass-panel">
+      <h1>🎤 พร้อมร้อง <span class="gradient-text">คาราโอเกะ</span> หรือยัง?</h1>
+      <p>คลิกปุ่มด้านล่าง 1 ครั้งเพื่อเปิดระบบเสียงและตัวเปลี่ยนคีย์แบบ Real-time จากนั้นปล่อยรอคำสั่งจากมือถือได้เลย</p>
+      <button id="btn-unlock" class="btn btn-primary tv-unlock-btn">🎤 เริ่มเปิดจอคาราโอเกะ</button>
+      <div class="tv-unlock-meta">
+        <div class="tv-qr-corner" style="pointer-events:none">
+          <img id="unlock-qr-img" alt="QR Code" style="width:116px;height:116px">
+          <div class="qr-label">สแกนเข้ามือถือ</div>
+        </div>
+        <div style="text-align:left;max-width:340px">
+          <div class="info-pill" style="margin-bottom:8px">🔑 รหัสห้อง: <strong id="unlock-pin">----</strong></div>
+          <div style="font-size:0.86rem;color:var(--text-muted);word-break:break-all" id="unlock-url"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PIN Lock Overlay -->
+  <section id="pin-overlay" class="pin-overlay hidden">
+    <form id="pin-form" class="pin-card glass-panel">
+      <h2>🔐 ใส่รหัสห้องคาราโอเกะ</h2>
+      <p>ดูรหัส 4 หลักได้จากหน้าต่าง Terminal บน MacBook หรือสแกนลิงก์ที่มีรหัสห้อง</p>
+      <input id="pin-input" class="pin-input" type="tel" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
+      <div id="pin-error" class="pin-error"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%">เข้าสู่หน้าจอทีวี</button>
+    </form>
+  </section>
+
+  <script type="module" src="/js/tv.js"></script>
+</body>
+</html>
