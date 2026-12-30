@@ -1,0 +1,24 @@
+{
+  "name": "karaoke-tube",
+  "version": "1.0.0",
+  "description": "Self-hosted YouTube Karaoke Web App for MacBook with real-time key/pitch shift, mobile QR remote, and Cloudflare Tunnel",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "start:tunnel": "node server/index.js --tunnel",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@soundtouchjs/audio-worklet": "^2.1.1",
+    "@soundtouchjs/core": "^2.1.1",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0",
+    "yt-search": "^2.13.1"
+  }
+}
