@@ -5,6 +5,7 @@ import {
   subscribeRoom,
   updateRoomPlayback,
   isValidRoomId,
+  extractRoomIdFromLocation,
 } from './firebase-client.js';
 
 const PROCESSOR_NAME = 'soundtouch-processor';
@@ -25,9 +26,11 @@ const authFallback = document.getElementById('auth-fallback');
 const btnCapture = document.getElementById('btn-capture');
 const btnStop = document.getElementById('btn-stop');
 
-const params = new URLSearchParams(window.location.search);
-const roomId = (params.get('room') || '').trim().toUpperCase();
-bridgeRoom.textContent = `ห้อง: ${roomId || 'ไม่ระบุ'}`;
+const roomId = extractRoomIdFromLocation();
+bridgeRoom.textContent = roomId || '----';
+if (isValidRoomId(roomId) && window.location.pathname !== `/p/${roomId}`) {
+  window.history.replaceState({}, '', `/p/${encodeURIComponent(roomId)}`);
+}
 
 let currentUser = null;
 let roomJoined = false;
@@ -49,6 +52,7 @@ let localAudioSuppressed = true;
 let currentPitch = 0;
 let currentVolume = 85;
 let currentMuted = false;
+let lastPlayback = null;
 
 function formatKey(n) {
   return n > 0 ? `+${n}` : String(n);
@@ -86,18 +90,16 @@ function applyAudioParams() {
   const clamped = clampPitch(currentPitch);
   currentPitch = clamped;
   bridgeKey.textContent = formatKey(clamped);
+  bridgeKey.classList.toggle('shifted', clamped !== 0);
   if (!audioCtx || !dryGain || !wetGain || !masterGain) return;
   if (audioCtx.state === 'suspended') {
     audioCtx.resume().catch(() => {});
   }
   const now = audioCtx.currentTime;
   if (workletNode) {
-    const semiParam = workletNode.parameters.get('pitchSemitones');
-    const pitchParam = workletNode.parameters.get('pitch');
-    const rateParam = workletNode.parameters.get('playbackRate');
-    if (pitchParam) pitchParam.setValueAtTime(1.0, now);
-    if (rateParam) rateParam.setValueAtTime(1.0, now);
-    if (semiParam) semiParam.setValueAtTime(clamped, now);
+    workletNode.parameters.get('pitch')?.setValueAtTime(1.0, now);
+    workletNode.parameters.get('playbackRate')?.setValueAtTime(1.0, now);
+    workletNode.parameters.get('pitchSemitones')?.setValueAtTime(clamped, now);
   }
   const useWet = clamped !== 0 && Boolean(workletNode);
   dryGain.gain.cancelScheduledValues(now);
@@ -156,27 +158,31 @@ async function stopBridge(notifyRoom = true) {
   lastWorkletRms = 0;
   localAudioSuppressed = true;
   audioMeterFill.style.width = '0%';
-  audioMeterLabel.textContent = '🔇 รอเสียงเพลงจากแท็บจอทีวี';
+  audioMeterLabel.textContent = 'รอเสียงจากแท็บจอทีวี';
+  audioMeterLabel.style.color = '';
   audioMeterWrap.classList.add('hidden');
   showWarning('');
   btnCapture.classList.remove('hidden');
   btnStop.classList.add('hidden');
-  bridgeStatus.textContent = 'หยุดเชื่อมเสียงแล้ว — กดปุ่มด้านล่างเพื่อเชื่อมใหม่อีกครั้ง';
+  bridgeStatus.textContent = 'หยุดเชื่อมเสียงแล้ว กดเลือกแท็บเพื่อเริ่มใหม่';
   postBridgeMessage({ type: 'bridge-stopped', active: false });
   if (notifyRoom && currentUser && isValidRoomId(roomId)) {
-    updateRoomPlayback(roomId, { pitchBridgeActive: false }).catch(() => {});
+    updateRoomPlayback(roomId, { pitchBridgeActive: false }, lastPlayback).catch(() => {});
   }
 }
 
 async function setLocalAndRemotePitch(nextPitch) {
   const clamped = clampPitch(nextPitch);
   currentPitch = clamped;
+  if (lastPlayback) {
+    lastPlayback = { ...lastPlayback, pitchSemitones: clamped };
+  }
   applyAudioParams();
   if (currentUser && roomJoined && isValidRoomId(roomId)) {
     try {
-      await updateRoomPlayback(roomId, { pitchSemitones: clamped });
+      await updateRoomPlayback(roomId, { pitchSemitones: clamped }, lastPlayback);
     } catch {
-      showWarning('⚠️ ส่งค่าคีย์ไปยังห้องไม่สำเร็จ ลองกดใหม่อีกครั้ง');
+      showWarning('ส่งค่าคีย์ไม่สำเร็จ ลองกดอีกครั้ง');
     }
   }
 }
@@ -196,10 +202,10 @@ function startAudioMeter() {
     const pct = Math.min(100, Math.round(rms * 320));
     audioMeterFill.style.width = `${pct}%`;
     if (pct > 3) {
-      audioMeterLabel.textContent = `🔊 กำลังรับเสียงจากจอทีวี (${pct}%)`;
-      audioMeterLabel.style.color = 'var(--accent-green, #4ade80)';
+      audioMeterLabel.textContent = `กำลังรับเสียง (${pct}%)`;
+      audioMeterLabel.style.color = 'var(--accent-ok)';
     } else {
-      audioMeterLabel.textContent = '🔇 รอเสียงเพลงจากแท็บจอทีวี (ลองกดเล่นเพลง)';
+      audioMeterLabel.textContent = 'รอเสียงจากแท็บจอทีวี';
       audioMeterLabel.style.color = 'var(--text-muted)';
     }
   }, 200);
@@ -207,11 +213,11 @@ function startAudioMeter() {
 
 async function startCapture() {
   if (!navigator.mediaDevices?.getDisplayMedia) {
-    bridgeStatus.textContent = 'เบราว์เซอร์นี้ไม่รองรับการแชร์เสียงแท็บ กรุณาใช้ Chrome หรือ Edge บนคอมพิวเตอร์';
+    bridgeStatus.textContent = 'เบราว์เซอร์นี้ไม่รองรับ ใช้ Chrome หรือ Edge บนคอม';
     return;
   }
   if (!window.isSecureContext) {
-    bridgeStatus.textContent = 'ต้องเปิดผ่าน HTTPS หรือ localhost เพื่อใช้งานตัวเปลี่ยนคีย์สด';
+    bridgeStatus.textContent = 'ต้องเปิดผ่าน HTTPS หรือ localhost';
     return;
   }
 
@@ -219,14 +225,13 @@ async function startCapture() {
     await stopBridge(false);
   }
 
-  // Create AudioContext synchronously inside click handler to preserve user activation
   let ctx = null;
   let stream = null;
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume().catch(() => {});
 
-    stream = await navigator.mediaDevices.getDisplayMedia({
+    const displayOptions = {
       video: { displaySurface: 'browser' },
       audio: {
         suppressLocalAudioPlayback: true,
@@ -239,11 +244,30 @@ async function startCapture() {
       surfaceSwitching: 'include',
       systemAudio: 'exclude',
       monitorTypeSurfaces: 'exclude',
-    });
+    };
+
+    let controller = null;
+    if (typeof window.CaptureController === 'function') {
+      try {
+        controller = new window.CaptureController();
+        displayOptions.controller = controller;
+      } catch {
+        controller = null;
+      }
+    }
+
+    stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
+
+    if (controller?.setFocusBehavior) {
+      try {
+        controller.setFocusBehavior('focus-captured-surface');
+      } catch {
+        // Ignore unsupported surface focus changes
+      }
+    }
 
     const videoTracks = stream.getVideoTracks();
     const displaySurface = videoTracks[0]?.getSettings?.().displaySurface || '';
-    // Stop and remove video track to save CPU after reading displaySurface
     for (const t of videoTracks) {
       t.stop();
       stream.removeTrack(t);
@@ -253,7 +277,7 @@ async function startCapture() {
     if (audioTracks.length === 0) {
       stream.getTracks().forEach((t) => t.stop());
       await ctx.close().catch(() => {});
-      bridgeStatus.textContent = 'ไม่ได้ติ๊กช่อง "แชร์เสียงแท็บ" กรุณากดลองใหม่อีกครั้งแล้วติ๊กแชร์เสียงด้วยครับ';
+      bridgeStatus.textContent = 'กรุณาติ๊ก "แชร์เสียงแท็บ" แล้วลองอีกครั้ง';
       return;
     }
 
@@ -265,7 +289,6 @@ async function startCapture() {
     audioOnlyStream = new MediaStream(audioTracks);
     audioCtx = ctx;
 
-    // Attach to a muted audio element so Chrome keeps pulling samples into MediaStreamAudioSourceNode
     const sink = new Audio();
     sink.muted = true;
     sink.srcObject = audioOnlyStream;
@@ -295,7 +318,6 @@ async function startCapture() {
     analyser = ctx.createAnalyser();
     analyser.fftSize = 256;
 
-    // Set exact initial gains and worklet parameters before connecting to destination
     const clamped = clampPitch(currentPitch);
     const now = ctx.currentTime;
     const useWet = clamped !== 0;
@@ -322,7 +344,7 @@ async function startCapture() {
     });
 
     if (!localAudioSuppressed) {
-      showWarning('⚠️ คุณอาจไม่ได้เลือก "แท็บ Chrome" (เช่น เลือกหน้าต่างหรือทั้งหน้าจอ) ทำให้เสียงต้นฉบับอาจยังดังซ้อนอยู่ กรุณากดหยุดแล้วเลือก "แท็บ Chrome → จอทีวี" ใหม่ครับ');
+      showWarning('อาจไม่ได้เลือกแท็บ Chrome เสียงต้นฉบับอาจดังซ้อน กดหยุดแล้วเลือกแท็บจอทีวีใหม่');
     } else {
       showWarning('');
     }
@@ -332,15 +354,14 @@ async function startCapture() {
 
     btnCapture.classList.add('hidden');
     btnStop.classList.remove('hidden');
-    bridgeStatus.textContent = '✅ เชื่อมเสียงสำเร็จ! ปรับคีย์จากมือถือหรือปุ่มด้านล่างได้สดๆ เลย';
+    bridgeStatus.textContent = 'เชื่อมเสียงแล้ว เปิดหน้าต่างนี้ไว้ด้านหลังได้เลย';
 
-    const startedPayload = {
+    postBridgeMessage({
       type: 'bridge-started',
       active: true,
       pitch: currentPitch,
       suppressed: localAudioSuppressed,
-    };
-    postBridgeMessage(startedPayload);
+    });
     heartbeatTimer = setInterval(() => {
       if (!capturedStream) return;
       postBridgeMessage({
@@ -352,14 +373,18 @@ async function startCapture() {
     }, 2000);
 
     if (currentUser && isValidRoomId(roomId)) {
-      await updateRoomPlayback(roomId, { pitchBridgeActive: true });
+      await updateRoomPlayback(roomId, { pitchBridgeActive: true }, lastPlayback);
+    }
+
+    try {
+      window.opener?.focus?.();
+    } catch {
+      // Ignore cross-context focus restriction
     }
   } catch (err) {
     clearTimers();
     cleanupSilentSink();
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-    }
+    if (stream) stream.getTracks().forEach((t) => t.stop());
     if (capturedStream) {
       capturedStream.getTracks().forEach((t) => t.stop());
       capturedStream = null;
@@ -378,9 +403,9 @@ async function startCapture() {
     analyser = null;
     workletNode = null;
     if (err?.name === 'NotAllowedError') {
-      bridgeStatus.textContent = 'ยกเลิกการเลือกแท็บแล้ว กดปุ่มอีกครั้งเมื่อพร้อมครับ';
+      bridgeStatus.textContent = 'ยกเลิกการเลือกแท็บแล้ว';
     } else {
-      bridgeStatus.textContent = `เริ่มเปลี่ยนคีย์สดไม่สำเร็จ: ${err?.message || err}`;
+      bridgeStatus.textContent = `เชื่อมเสียงไม่สำเร็จ: ${err?.message || err}`;
     }
   }
 }
@@ -404,6 +429,8 @@ function setupBroadcastChannel() {
         pitch: currentPitch,
         suppressed: localAudioSuppressed,
       });
+    } else if (msg.type === 'tv-stop-bridge' && capturedStream) {
+      stopBridge(true);
     }
   });
 }
@@ -411,7 +438,7 @@ function setupBroadcastChannel() {
 function handlePageExit() {
   postBridgeMessage({ type: 'bridge-stopped', active: false });
   if (capturedStream && currentUser && isValidRoomId(roomId)) {
-    updateRoomPlayback(roomId, { pitchBridgeActive: false }).catch(() => {});
+    updateRoomPlayback(roomId, { pitchBridgeActive: false }, lastPlayback).catch(() => {});
   }
 }
 
@@ -436,14 +463,14 @@ watchAuthState(async (user) => {
     btnAuth.classList.remove('hidden');
     btnCapture.disabled = true;
     setKeyControlsEnabled(false);
-    bridgeStatus.textContent = 'กรุณาเข้าสู่ระบบด้วย Google เพื่อซิงก์คีย์เพลงกับห้อง';
+    bridgeStatus.textContent = 'เข้าสู่ระบบเพื่อเชื่อมคีย์กับห้อง';
     return;
   }
   btnAuth.classList.add('hidden');
   if (!isValidRoomId(roomId)) {
     btnCapture.disabled = true;
     setKeyControlsEnabled(false);
-    bridgeStatus.textContent = 'ไม่พบรหัสห้อง เปิดหน้านี้จากปุ่ม "เปิดเปลี่ยนคีย์สด" บนจอทีวี';
+    bridgeStatus.textContent = 'ไม่พบรหัสห้อง เปิดจากจอทีวี';
     return;
   }
   try {
@@ -451,15 +478,17 @@ watchAuthState(async (user) => {
     if (!joined) {
       btnCapture.disabled = true;
       setKeyControlsEnabled(false);
-      bridgeStatus.textContent = 'ไม่พบห้องนี้ในระบบ กรุณาเปิดหน้านี้จากจอทีวีอีกครั้ง';
+      bridgeStatus.textContent = 'ไม่พบห้องนี้';
       return;
     }
     roomJoined = true;
+    lastPlayback = joined.playback || null;
     btnCapture.disabled = false;
     setKeyControlsEnabled(true);
     roomUnsub = await subscribeRoom(roomId, (room) => {
       if (!room) return;
       const pb = room.playback || {};
+      lastPlayback = pb;
       currentPitch = clampPitch(pb.pitchSemitones);
       currentVolume = Number.isFinite(Number(pb.volume)) ? Number(pb.volume) : 85;
       currentMuted = Boolean(pb.isMuted);
@@ -468,6 +497,6 @@ watchAuthState(async (user) => {
   } catch (err) {
     btnCapture.disabled = true;
     setKeyControlsEnabled(false);
-    bridgeStatus.textContent = err?.message || 'เชื่อมต่อห้องไม่สำเร็จ ลองรีเฟรชหน้านี้ครับ';
+    bridgeStatus.textContent = err?.message || 'เชื่อมต่อห้องไม่สำเร็จ';
   }
 });

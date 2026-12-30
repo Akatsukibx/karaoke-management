@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createKaraokeServer } from '../server/app.js';
+import { createYoutubeSearcher } from '../server/youtube-search.js';
 
-test('Cloud Run HTTP API verifies Firebase Bearer tokens, search, quick-pick, QR, and static assets', async () => {
+test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, quick-pick, QR, and static assets', async () => {
   const searcher = {
     async search(query, { filterMode, pitch }) {
       return {
@@ -36,9 +37,11 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, search, quick-pick, QR
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // Unauthenticated health & static assets
+    // Unauthenticated health, legacy routes, short routes & static assets
     assert.equal((await fetch(`${baseUrl}/api/health`).then((r) => r.json())).ok, true);
-    assert.equal((await fetch(`${baseUrl}/pitch-bridge`)).status, 200);
+    for (const route of ['/', '/tv', '/remote', '/pitch-bridge', '/t/AB12CD', '/r/AB12CD', '/p/AB12CD']) {
+      assert.equal((await fetch(`${baseUrl}${route}`)).status, 200, `Expected 200 for ${route}`);
+    }
     const worklet = await fetch(`${baseUrl}/vendor/soundtouch-processor.js`);
     assert.equal(worklet.status, 200);
     assert.match(worklet.headers.get('content-type') || '', /javascript/);
@@ -77,8 +80,29 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, search, quick-pick, QR
       headers: { Authorization: 'Bearer valid-id-token' },
     }).then((r) => r.json());
     assert.match(qrRes.dataUrl, /^data:image\/png;base64,/);
-    assert.ok(qrRes.url.endsWith('/remote?room=K-AB12CD'));
+    assert.ok(qrRes.url.endsWith('/r/K-AB12CD'));
   } finally {
     await instance.close();
   }
+});
+
+test('createYoutubeSearcher caches repeated queries within TTL', async () => {
+  let calls = 0;
+  const searcher = createYoutubeSearcher({
+    cacheTtlMs: 60000,
+    ytSearchFn: async () => {
+      calls++;
+      return {
+        videos: [
+          { videoId: 'vid000001', title: 'เพลงทดสอบ คาราโอเกะ', seconds: 200, author: { name: 'Ch' } },
+        ],
+      };
+    },
+  });
+
+  const first = await searcher.search('เพลงทดสอบ', { filterMode: 'karaoke', limit: 10 });
+  const second = await searcher.search('เพลงทดสอบ', { filterMode: 'karaoke', limit: 10 });
+  assert.equal(calls, 1);
+  assert.equal(first.items.length, 1);
+  assert.deepEqual(second, first);
 });

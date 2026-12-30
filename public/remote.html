@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d14">
-  <title>KaraokeTube — รีโมทมือถือ</title>
+  <meta name="theme-color" content="#09090b">
+  <title>รีโมท — KaraokeTube</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/common.css">
   <link rel="stylesheet" href="/css/remote.css">
 </head>
@@ -17,94 +17,128 @@
     <!-- Header -->
     <header class="remote-header">
       <div class="brand-row">
-        <h1>🎤 <span class="gradient-text">KaraokeTube</span></h1>
+        <h1>KaraokeTube</h1>
         <span class="conn-chip">
           <span id="conn-dot" class="status-dot"></span>
-          <span id="conn-text">ห้อง: ----</span>
+          <span id="conn-text">----</span>
         </span>
       </div>
       <div class="header-actions">
-        <button id="btn-tv-qr" class="icon-chip active" title="ซ่อน/แสดง QR บนจอทีวี">📺</button>
-        <button id="btn-share-qr" class="icon-chip" title="แชร์ QR ให้เพื่อน">📲</button>
+        <button id="btn-tv-qr" class="icon-chip active" type="button" title="ซ่อน/แสดง QR บนทีวี" aria-label="ซ่อนหรือแสดง QR บนทีวี">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h.01"/>
+          </svg>
+        </button>
+        <button id="btn-share-qr" class="icon-chip" type="button" title="แชร์ QR" aria-label="แชร์ QR">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- Sign-in prompt bar (shown only when signed out) -->
-    <section id="auth-banner" class="glass-panel hidden" style="padding:14px;text-align:center">
-      <p style="margin:0 0 10px;font-size:0.9rem;color:var(--text-muted)">เข้าสู่ระบบด้วย Google เพื่อเชื่อมต่อห้องและสั่งเพลง</p>
+    <!-- Sign-in prompt (shown only when signed out) -->
+    <section id="auth-banner" class="auth-card panel hidden">
+      <p id="auth-banner-text">เข้าสู่ระบบเพื่อเข้าห้อง</p>
       <button id="btn-google-signin" class="btn btn-primary" style="width:100%">เข้าสู่ระบบด้วย Google</button>
-      <div id="auth-fallback" class="hidden" style="margin-top:10px"></div>
+      <div id="auth-fallback" class="hidden"></div>
     </section>
 
     <!-- Search Card -->
-    <section class="search-card glass-panel">
+    <section class="search-card panel">
       <form id="search-form" class="search-row">
-        <input id="search-input" class="search-input" type="search" placeholder="พิมพ์ชื่อเพลงหรือศิลปิน..." autocomplete="off">
-        <button id="btn-search" type="submit" class="btn btn-ghost">🔍 ค้นหา</button>
+        <input id="search-input" class="input" type="search" placeholder="ค้นหาเพลงหรือศิลปิน" autocomplete="off">
+        <button id="btn-search" type="submit" class="btn btn-secondary search-submit-btn" aria-label="ค้นหา">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+        </button>
       </form>
       <div class="filter-pills" role="tablist" aria-label="ตัวกรองค้นหา">
-        <button class="pill active" data-mode="karaoke">🎤 คาราโอเกะ</button>
-        <button class="pill" data-mode="original">🎵 ต้นฉบับ</button>
-        <button class="pill" data-mode="female">👩 คีย์ผู้หญิง</button>
-        <button class="pill" data-mode="male">👨 คีย์ผู้ชาย</button>
+        <button class="pill active" type="button" data-mode="karaoke">คาราโอเกะ</button>
+        <button class="pill" type="button" data-mode="original">ต้นฉบับ</button>
+        <button class="pill" type="button" data-mode="female">คีย์หญิง</button>
+        <button class="pill" type="button" data-mode="male">คีย์ชาย</button>
       </div>
-      <button id="btn-quick-add" type="button" class="btn btn-cyan quick-add-btn">⚡ จัดให้เลย (เลือกคาราโอเกะอันแรกให้อัตโนมัติ)</button>
+      <button id="btn-quick-add" type="button" class="btn btn-primary quick-add-btn">เล่นเพลงแรกอัตโนมัติ</button>
       <div id="results-container" class="results-list hidden"></div>
     </section>
 
-    <!-- Now Playing & Key Deck -->
-    <section class="now-card glass-panel">
+    <!-- Now Playing & Controls -->
+    <section class="now-card panel">
       <div class="now-top">
         <img id="now-thumb" class="now-thumb hidden" alt="">
         <div class="now-info">
-          <div class="now-label">กำลังเล่นตอนนี้</div>
-          <div id="now-title" class="now-title">ยังไม่มีเพลง — พิมพ์ค้นหาด้านบนได้เลย</div>
+          <div class="now-label">กำลังเล่น</div>
+          <div id="now-title" class="now-title">ยังไม่มีเพลง</div>
           <div id="now-status" class="now-status"></div>
         </div>
       </div>
 
       <div class="transport-row">
-        <button id="btn-replay" class="transport-btn" disabled>⏮ เริ่มใหม่</button>
-        <button id="btn-play-pause" class="transport-btn play-main" disabled>▶️ เล่น</button>
-        <button id="btn-skip" class="transport-btn" disabled>⏭ ข้าม</button>
+        <button id="btn-replay" class="transport-btn" type="button" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="19 20 9 12 19 4 19 20"/>
+            <line x1="5" y1="19" x2="5" y2="5"/>
+          </svg>
+          <span>เริ่มใหม่</span>
+        </button>
+        <button id="btn-play-pause" class="transport-btn play-main" type="button" disabled>
+          <span id="play-pause-icon"></span>
+          <span id="play-pause-label">เล่น</span>
+        </button>
+        <button id="btn-skip" class="transport-btn" type="button" disabled>
+          <span>ข้าม</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="5 4 15 12 5 20 5 4"/>
+            <line x1="19" y1="5" x2="19" y2="19"/>
+          </svg>
+        </button>
       </div>
 
       <div class="key-deck">
         <div class="key-deck-header">
-          <span>🎹 ปรับคีย์เพลง</span>
-          <span id="bridge-status-text" style="color:var(--text-muted);font-size:0.78rem">กด − / + ได้เลย</span>
+          <span>คีย์</span>
+          <span class="key-bridge-state" id="bridge-state-wrap">
+            <span class="status-dot" id="bridge-state-dot"></span>
+            <span id="bridge-status-text">ยังไม่เชื่อมเสียง</span>
+          </span>
         </div>
         <div class="key-controls">
-          <button id="btn-pitch-down" class="key-step-btn" aria-label="ลดคีย์">−</button>
+          <button id="btn-pitch-down" class="key-step-btn" type="button" aria-label="ลดคีย์">−</button>
           <div class="key-readout">
             <span id="key-value" class="key-value">0</span>
-            <span id="key-hint" class="key-hint">คีย์ต้นฉบับ</span>
+            <span id="key-hint" class="key-hint">ต้นฉบับ</span>
           </div>
-          <button id="btn-pitch-up" class="key-step-btn" aria-label="เพิ่มคีย์">+</button>
-          <button id="btn-pitch-reset" class="key-reset-btn">รีเซ็ต 0</button>
+          <button id="btn-pitch-up" class="key-step-btn" type="button" aria-label="เพิ่มคีย์">+</button>
+          <button id="btn-pitch-reset" class="key-reset-btn" type="button">รีเซ็ต</button>
         </div>
         <div id="bridge-warning-box" class="bridge-warning-box hidden"></div>
-        <button id="btn-search-key" class="btn btn-ghost hidden" style="width:100%;padding:9px;font-size:0.84rem">🔍 หาคลิปคีย์นี้บน YouTube (สำหรับจอที่ไม่รองรับเปลี่ยนคีย์สด)</button>
+        <button id="btn-search-key" class="btn btn-secondary hidden" type="button" style="width:100%;height:36px;font-size:0.8rem">หาคลิปคีย์นี้บน YouTube</button>
       </div>
 
       <div class="volume-row">
-        <button id="btn-mute" class="icon-chip" style="width:36px;height:36px" aria-label="ปิดเสียง">🔊</button>
-        <input id="volume-slider" class="range-slider" type="range" min="0" max="100" value="85">
+        <button id="btn-mute" class="icon-chip" type="button" aria-label="ปิดเสียง"></button>
+        <input id="volume-slider" class="range-slider" type="range" min="0" max="100" value="85" aria-label="ระดับเสียง">
         <span id="volume-label" class="vol-label">85%</span>
       </div>
     </section>
 
-    <!-- Queue & History Card -->
-    <section class="queue-card glass-panel">
+    <!-- Queue & History -->
+    <section class="queue-card panel">
       <div class="tab-bar">
-        <button id="tab-queue" class="tab-btn active">คิวเพลง (<span id="queue-count">0</span>)</button>
-        <button id="tab-history" class="tab-btn">ประวัติ (<span id="history-count">0</span>)</button>
+        <button id="tab-queue" class="tab-btn active" type="button">คิว (<span id="queue-count">0</span>)</button>
+        <button id="tab-history" class="tab-btn" type="button">ประวัติ (<span id="history-count">0</span>)</button>
       </div>
-
       <div id="queue-panel">
         <div id="queue-list" class="queue-list"></div>
       </div>
-
       <div id="history-panel" class="hidden">
         <div id="history-list" class="queue-list"></div>
       </div>
@@ -113,13 +147,13 @@
 
   <!-- Share QR Modal -->
   <div id="qr-modal" class="modal-backdrop hidden">
-    <div class="modal-card glass-panel">
-      <h3 style="margin:0">📲 ชวนเพื่อนมาสั่งเพลง</h3>
-      <img id="share-qr-img" alt="QR Code แชร์ให้เพื่อน">
+    <div class="modal-card panel">
+      <h3>แชร์ห้อง</h3>
+      <img id="share-qr-img" alt="QR Code แชร์ห้อง">
       <div id="share-qr-url" class="modal-url"></div>
-      <div style="display:flex;gap:8px;justify-content:center">
-        <button id="btn-copy-url" class="btn btn-cyan" style="flex:1">คัดลอกลิงก์</button>
-        <button id="btn-close-qr" class="btn btn-ghost">ปิด</button>
+      <div style="display:flex;gap:8px">
+        <button id="btn-copy-url" class="btn btn-primary" type="button" style="flex:1">คัดลอกลิงก์</button>
+        <button id="btn-close-qr" class="btn btn-secondary" type="button">ปิด</button>
       </div>
     </div>
   </div>

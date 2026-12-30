@@ -48,8 +48,11 @@ export function createKaraokeServer({ config, searcher, verifyTokenFn = null }) 
 
   app.get('/', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
   app.get('/tv', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'tv.html')));
+  app.get('/t/:roomId', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'tv.html')));
   app.get('/remote', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'remote.html')));
+  app.get('/r/:roomId', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'remote.html')));
   app.get('/pitch-bridge', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'pitch-bridge.html')));
+  app.get('/p/:roomId', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'pitch-bridge.html')));
   app.use(express.static(PUBLIC_DIR));
 
   // Unauthenticated health endpoint
@@ -106,7 +109,8 @@ export function createKaraokeServer({ config, searcher, verifyTokenFn = null }) 
     }
     const proto = req.protocol || 'https';
     const host = req.get('host');
-    const url = `${proto}://${host}/${target}?room=${encodeURIComponent(roomId)}`;
+    const prefix = target === 'tv' ? 't' : 'r';
+    const url = `${proto}://${host}/${prefix}/${encodeURIComponent(roomId)}`;
     try {
       const dataUrl = await QRCode.toDataURL(url, {
         width: 320,

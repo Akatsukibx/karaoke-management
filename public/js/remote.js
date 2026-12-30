@@ -11,7 +11,14 @@ import {
   bumpQueueSongToTop,
   authFetch,
   isValidRoomId,
+  extractRoomIdFromLocation,
 } from './firebase-client.js';
+
+const SVG_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+const SVG_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+const SVG_VOL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const SVG_MUTE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+const SVG_SEARCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -19,6 +26,7 @@ const btnTvQr = document.getElementById('btn-tv-qr');
 const btnShareQr = document.getElementById('btn-share-qr');
 
 const authBanner = document.getElementById('auth-banner');
+const authBannerText = document.getElementById('auth-banner-text');
 const btnGoogleSignin = document.getElementById('btn-google-signin');
 const authFallback = document.getElementById('auth-fallback');
 
@@ -35,8 +43,12 @@ const nowStatus = document.getElementById('now-status');
 
 const btnReplay = document.getElementById('btn-replay');
 const btnPlayPause = document.getElementById('btn-play-pause');
+const playPauseIcon = document.getElementById('play-pause-icon');
+const playPauseLabel = document.getElementById('play-pause-label');
 const btnSkip = document.getElementById('btn-skip');
 
+const bridgeStateWrap = document.getElementById('bridge-state-wrap');
+const bridgeStateDot = document.getElementById('bridge-state-dot');
 const bridgeStatusText = document.getElementById('bridge-status-text');
 const btnPitchDown = document.getElementById('btn-pitch-down');
 const btnPitchUp = document.getElementById('btn-pitch-up');
@@ -67,8 +79,11 @@ const btnCloseQr = document.getElementById('btn-close-qr');
 
 const toastEl = document.getElementById('toast');
 
-const params = new URLSearchParams(window.location.search);
-const roomId = (params.get('room') || '').trim().toUpperCase();
+const roomId = extractRoomIdFromLocation();
+if (isValidRoomId(roomId) && window.location.pathname !== `/r/${roomId}`) {
+  window.history.replaceState({}, '', `/r/${encodeURIComponent(roomId)}`);
+}
+
 let currentUser = null;
 let filterMode = 'karaoke';
 let roomData = null;
@@ -79,15 +94,22 @@ let queueUnsub = null;
 let toastTimer = null;
 let lastShareUrl = '';
 
+playPauseIcon.innerHTML = SVG_PLAY;
+btnMute.innerHTML = SVG_VOL;
+
 function showToast(text, level = 'info') {
   toastEl.textContent = text;
   toastEl.className = `toast-banner show ${level}`;
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
 function formatKey(n) {
   return n > 0 ? `+${n}` : String(n);
+}
+
+function clampPitch(n) {
+  return Math.max(-6, Math.min(6, Math.round(Number(n) || 0)));
 }
 
 function cleanTitleForKeySearch(title) {
@@ -106,13 +128,21 @@ async function ensureAuth() {
   return user;
 }
 
+function applyOptimisticPlayback(patch) {
+  if (!roomData) return null;
+  const prev = { ...(roomData.playback || {}) };
+  roomData.playback = { ...prev, ...patch };
+  renderRoom();
+  return prev;
+}
+
 function renderSearchResults(items) {
   resultsContainer.innerHTML = '';
   resultsContainer.classList.remove('hidden');
   if (!items || items.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.textContent = 'ไม่พบเพลงที่ค้นหา ลองเปลี่ยนคำค้นดูนะครับ';
+    empty.textContent = 'ไม่พบเพลง';
     resultsContainer.appendChild(empty);
     return;
   }
@@ -136,34 +166,44 @@ function renderSearchResults(items) {
 
     const sub = document.createElement('div');
     sub.className = 'song-sub';
-    sub.textContent = [item.channel, item.durationText].filter(Boolean).join(' • ');
+    sub.textContent = [item.channel, item.durationText].filter(Boolean).join(' · ');
 
     const actions = document.createElement('div');
     actions.className = 'song-actions';
 
     const addBtn = document.createElement('button');
-    addBtn.className = 'mini-btn add';
-    addBtn.textContent = '+ ต่อคิว';
+    addBtn.className = 'mini-btn primary';
+    addBtn.type = 'button';
+    addBtn.textContent = 'ต่อคิว';
     addBtn.addEventListener('click', async () => {
       try {
         const user = await ensureAuth();
         if (!user) return;
-        const { startedImmediately } = await addSongToRoom(roomId, user, item, 'queue', queuedSongs, roomData?.currentSong);
-        showToast(startedImmediately ? `กำลังเปิด: ${item.title}` : `เพิ่มเข้าคิว: ${item.title}`, 'success');
+        const { startedImmediately } = await addSongToRoom(
+          roomId,
+          user,
+          item,
+          'queue',
+          queuedSongs,
+          roomData?.currentSong,
+          roomData,
+        );
+        showToast(startedImmediately ? 'กำลังเปิดเพลง' : 'เพิ่มเข้าคิวแล้ว', 'success');
       } catch {
         showToast('เพิ่มเพลงไม่สำเร็จ', 'error');
       }
     });
 
     const nextBtn = document.createElement('button');
-    nextBtn.className = 'mini-btn next';
-    nextBtn.textContent = '⤴ ถัดไป';
+    nextBtn.className = 'mini-btn';
+    nextBtn.type = 'button';
+    nextBtn.textContent = 'ถัดไป';
     nextBtn.addEventListener('click', async () => {
       try {
         const user = await ensureAuth();
         if (!user) return;
-        await addSongToRoom(roomId, user, item, 'play_next', queuedSongs, roomData?.currentSong);
-        showToast(`แทรกคิวถัดไป: ${item.title}`, 'success');
+        await addSongToRoom(roomId, user, item, 'play_next', queuedSongs, roomData?.currentSong, roomData);
+        showToast('แทรกคิวถัดไปแล้ว', 'success');
       } catch {
         showToast('แทรกคิวไม่สำเร็จ', 'error');
       }
@@ -171,14 +211,15 @@ function renderSearchResults(items) {
 
     const nowBtn = document.createElement('button');
     nowBtn.className = 'mini-btn';
-    nowBtn.textContent = '▶ เล่นเลย';
+    nowBtn.type = 'button';
+    nowBtn.textContent = 'เล่นเลย';
     nowBtn.addEventListener('click', async () => {
       try {
         const user = await ensureAuth();
         if (!user) return;
-        await addSongToRoom(roomId, user, item, 'play_now', queuedSongs, roomData?.currentSong);
-        showToast(`กำลังเปิด: ${item.title}`, 'success');
         resultsContainer.classList.add('hidden');
+        await addSongToRoom(roomId, user, item, 'play_now', queuedSongs, roomData?.currentSong, roomData);
+        showToast('กำลังเปิดเพลง', 'success');
       } catch {
         showToast('เปิดเพลงไม่สำเร็จ', 'error');
       }
@@ -195,7 +236,7 @@ function renderRoom() {
   if (!roomData) return;
   const song = roomData.currentSong || null;
   const pb = roomData.playback || {};
-  const pitch = Number(pb.pitchSemitones) || 0;
+  const pitch = clampPitch(pb.pitchSemitones);
   const volume = Number.isFinite(Number(pb.volume)) ? Number(pb.volume) : 85;
   const isMuted = Boolean(pb.isMuted);
   const bridgeActive = Boolean(pb.pitchBridgeActive);
@@ -210,51 +251,55 @@ function renderRoom() {
     } else {
       nowThumb.classList.add('hidden');
     }
-    nowStatus.textContent = pb.isPlaying ? '● กำลังเล่นอยู่' : '❚❚ หยุดชั่วคราว';
+    nowStatus.textContent = pb.isPlaying ? 'กำลังเล่น' : 'หยุดชั่วคราว';
     btnReplay.disabled = false;
     btnPlayPause.disabled = false;
     btnSkip.disabled = false;
-    btnPlayPause.textContent = pb.isPlaying ? '⏸ หยุด' : '▶️ เล่น';
+    playPauseIcon.innerHTML = pb.isPlaying ? SVG_PAUSE : SVG_PLAY;
+    playPauseLabel.textContent = pb.isPlaying ? 'หยุด' : 'เล่น';
   } else {
     nowThumb.classList.add('hidden');
-    nowTitle.textContent = 'ยังไม่มีเพลง — พิมพ์ค้นหาด้านบนได้เลย';
+    nowTitle.textContent = 'ยังไม่มีเพลง';
     nowStatus.textContent = '';
     btnReplay.disabled = true;
     btnPlayPause.disabled = true;
     btnSkip.disabled = true;
-    btnPlayPause.textContent = '▶️ เล่น';
+    playPauseIcon.innerHTML = SVG_PLAY;
+    playPauseLabel.textContent = 'เล่น';
   }
 
   keyValue.textContent = formatKey(pitch);
   keyValue.classList.toggle('shifted', pitch !== 0);
-  keyHint.textContent = pitch === 0 ? 'คีย์ต้นฉบับ' : (pitch < 0 ? 'ต่ำลง (semitone)' : 'สูงขึ้น (semitone)');
+  keyHint.textContent = pitch === 0 ? 'ต้นฉบับ' : 'semitone';
   btnPitchDown.disabled = pitch <= -6;
   btnPitchUp.disabled = pitch >= 6;
   btnPitchReset.disabled = pitch === 0;
 
   if (bridgeActive) {
-    bridgeStatusText.textContent = '● เปลี่ยนคีย์สดเปิดอยู่';
-    bridgeStatusText.style.color = 'var(--accent-green)';
+    bridgeStateWrap.className = 'key-bridge-state active';
+    bridgeStateDot.className = 'status-dot online';
+    bridgeStatusText.textContent = 'เชื่อมแล้ว';
     bridgeWarningBox.classList.add('hidden');
     btnSearchKey.classList.add('hidden');
   } else {
-    bridgeStatusText.textContent = '○ ยังไม่ได้เชื่อมเสียงบนจอทีวี';
-    bridgeStatusText.style.color = '#fbbf24';
+    bridgeStateWrap.className = pitch !== 0 ? 'key-bridge-state warn' : 'key-bridge-state';
+    bridgeStateDot.className = pitch !== 0 ? 'status-dot warm' : 'status-dot';
+    bridgeStatusText.textContent = 'ยังไม่เชื่อมเสียง';
     if (pitch !== 0) {
-      bridgeWarningBox.textContent = '⚠️ จอทีวียังไม่ได้เปิด "เปลี่ยนคีย์สด" — เสียงเพลงจะยังเป็นคีย์เดิมจนกว่าจะกดปุ่ม 🎹 เปลี่ยนคีย์สด บนหน้าจอ Chrome ของคอมพิวเตอร์ (หรือกดหาคลิปคีย์นี้ด้านล่าง)';
+      bridgeWarningBox.textContent = 'กดปุ่มคีย์มุมขวาบนจอทีวี เพื่อเชื่อมเสียงเปลี่ยนคีย์สด';
       bridgeWarningBox.classList.remove('hidden');
     } else {
       bridgeWarningBox.classList.add('hidden');
     }
     btnSearchKey.classList.toggle('hidden', !(song && pitch !== 0));
     if (song && pitch !== 0) {
-      btnSearchKey.textContent = `🔍 หาคลิป “คีย์ ${formatKey(pitch)}” ของเพลงนี้บน YouTube`;
+      btnSearchKey.textContent = `หาคลิปคีย์ ${formatKey(pitch)} บน YouTube`;
     }
   }
 
   volumeSlider.value = isMuted ? 0 : volume;
   volumeLabel.textContent = isMuted ? 'ปิด' : `${volume}%`;
-  btnMute.textContent = isMuted || volume === 0 ? '🔇' : '🔊';
+  btnMute.innerHTML = isMuted || volume === 0 ? SVG_MUTE : SVG_VOL;
 }
 
 function renderLists() {
@@ -263,7 +308,7 @@ function renderLists() {
   if (queuedSongs.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.textContent = 'คิวว่างอยู่ — พิมพ์ชื่อเพลงแล้วกด ⚡ จัดให้เลย!';
+    empty.textContent = 'คิวว่าง';
     queueList.appendChild(empty);
   } else {
     queuedSongs.forEach((item, idx) => {
@@ -283,21 +328,23 @@ function renderLists() {
       title.textContent = `${idx + 1}. ${item.title}`;
       const sub = document.createElement('div');
       sub.className = 'song-sub';
-      sub.textContent = [item.channel, item.durationText, `โดย ${item.requestedBy}`].filter(Boolean).join(' • ');
+      sub.textContent = [item.channel, item.durationText, item.requestedBy].filter(Boolean).join(' · ');
 
       const actions = document.createElement('div');
       actions.className = 'song-actions';
       if (idx > 0) {
         const upBtn = document.createElement('button');
-        upBtn.className = 'mini-btn next';
-        upBtn.textContent = '▲ ขึ้นบน';
+        upBtn.className = 'mini-btn';
+        upBtn.type = 'button';
+        upBtn.textContent = 'ขึ้นบน';
         upBtn.addEventListener('click', () => bumpQueueSongToTop(roomId, item.id, queuedSongs).catch(() => {}));
         actions.appendChild(upBtn);
       }
       if (currentUser && (item.requestedByUid === currentUser.uid || roomData?.ownerId === currentUser.uid)) {
         const delBtn = document.createElement('button');
         delBtn.className = 'mini-btn danger';
-        delBtn.textContent = '✕ ลบ';
+        delBtn.type = 'button';
+        delBtn.textContent = 'ลบ';
         delBtn.addEventListener('click', () => removeQueueSong(roomId, item.id).catch(() => {}));
         actions.appendChild(delBtn);
       }
@@ -313,7 +360,7 @@ function renderLists() {
   if (historySongs.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.textContent = 'ยังไม่มีประวัติเพลงที่เล่นจบ';
+    empty.textContent = 'ยังไม่มีประวัติ';
     historyList.appendChild(empty);
   } else {
     historySongs.forEach((item) => {
@@ -332,18 +379,19 @@ function renderLists() {
       title.textContent = item.title;
       const sub = document.createElement('div');
       sub.className = 'song-sub';
-      sub.textContent = [item.channel, item.durationText].filter(Boolean).join(' • ');
+      sub.textContent = [item.channel, item.durationText].filter(Boolean).join(' · ');
       const actions = document.createElement('div');
       actions.className = 'song-actions';
       const againBtn = document.createElement('button');
-      againBtn.className = 'mini-btn add';
-      againBtn.textContent = '+ ร้องซ้ำ';
+      againBtn.className = 'mini-btn primary';
+      againBtn.type = 'button';
+      againBtn.textContent = 'ร้องซ้ำ';
       againBtn.addEventListener('click', async () => {
         try {
           const user = await ensureAuth();
           if (!user) return;
-          await addSongToRoom(roomId, user, item, 'queue', queuedSongs, roomData?.currentSong);
-          showToast(`เพิ่มเข้าคิวอีกครั้ง: ${item.title}`, 'success');
+          await addSongToRoom(roomId, user, item, 'queue', queuedSongs, roomData?.currentSong, roomData);
+          showToast('เพิ่มเข้าคิวแล้ว', 'success');
         } catch {
           showToast('เพิ่มเพลงไม่สำเร็จ', 'error');
         }
@@ -373,23 +421,23 @@ async function runSearch(overrideQuery = null, overrideMode = null, pitch = 0) {
     if (!res.ok) throw new Error(data.message || 'ค้นหาไม่สำเร็จ');
     renderSearchResults(data.items);
   } catch (err) {
-    showToast(err.message || 'ค้นหาเพลงไม่สำเร็จ', 'error');
+    showToast(err.message || 'ค้นหาไม่สำเร็จ', 'error');
   } finally {
     btnSearch.disabled = false;
-    btnSearch.textContent = '🔍 ค้นหา';
+    btnSearch.innerHTML = SVG_SEARCH;
   }
 }
 
 async function runQuickAdd() {
   const q = searchInput.value.trim();
   if (!q) {
-    showToast('พิมพ์ชื่อเพลงก่อนนะครับ', 'error');
+    showToast('พิมพ์ชื่อเพลงก่อน', 'error');
     searchInput.focus();
     return;
   }
   btnQuickAdd.disabled = true;
   const origText = btnQuickAdd.textContent;
-  btnQuickAdd.textContent = '⚡ กำลังหาคาราโอเกะที่ดีที่สุด...';
+  btnQuickAdd.textContent = 'กำลังค้นหา...';
   try {
     const user = await ensureAuth();
     if (!user) return;
@@ -400,12 +448,20 @@ async function runQuickAdd() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'ไม่พบเพลง');
-    const { startedImmediately } = await addSongToRoom(roomId, user, data.chosen, 'queue', queuedSongs, roomData?.currentSong);
-    showToast(startedImmediately ? `กำลังเปิด: ${data.chosen.title}` : `เพิ่มเข้าคิวแล้ว: ${data.chosen.title}`, 'success');
+    const { startedImmediately } = await addSongToRoom(
+      roomId,
+      user,
+      data.chosen,
+      'queue',
+      queuedSongs,
+      roomData?.currentSong,
+      roomData,
+    );
+    showToast(startedImmediately ? 'กำลังเปิดเพลง' : 'เพิ่มเข้าคิวแล้ว', 'success');
     searchInput.value = '';
     resultsContainer.classList.add('hidden');
   } catch (err) {
-    showToast(err.message || 'จัดให้ไม่สำเร็จ', 'error');
+    showToast(err.message || 'ไม่พบเพลง', 'error');
   } finally {
     btnQuickAdd.disabled = false;
     btnQuickAdd.textContent = origText;
@@ -417,8 +473,8 @@ async function connectRoom(user) {
   queueUnsub?.();
   if (!isValidRoomId(roomId)) {
     connDot.className = 'status-dot offline';
-    connText.textContent = 'ไม่มีรหัสห้อง';
-    showToast('ไม่พบรหัสห้อง กรุณาสแกน QR ใหม่จากจอทีวี', 'error');
+    connText.textContent = 'ไม่มีห้อง';
+    showToast('ไม่พบรหัสห้อง', 'error');
     return;
   }
   try {
@@ -426,7 +482,7 @@ async function connectRoom(user) {
     if (!joined) {
       connDot.className = 'status-dot offline';
       connText.textContent = 'ไม่พบห้อง';
-      showToast('ไม่พบห้องนี้ในระบบ ตรวจสอบรหัสอีกครั้ง', 'error');
+      showToast('ไม่พบห้องนี้', 'error');
       return;
     }
     connDot.className = 'status-dot online';
@@ -463,60 +519,92 @@ filterPills.forEach((pill) => {
 
 btnReplay.addEventListener('click', () => {
   if (!roomData) return;
+  const prev = applyOptimisticPlayback({ seekTarget: 0, isPlaying: true });
   updateRoomPlayback(roomId, {
-    seekSeq: (roomData.playback?.seekSeq || 0) + 1,
+    seekSeq: (prev?.seekSeq || 0) + 1,
     seekTarget: 0,
     isPlaying: true,
-  }).catch(() => {});
+  }, prev).catch(() => {});
 });
+
 btnPlayPause.addEventListener('click', () => {
   if (!roomData) return;
-  updateRoomPlayback(roomId, { isPlaying: !roomData.playback?.isPlaying }).catch(() => {});
+  const nextPlay = !roomData.playback?.isPlaying;
+  const prev = applyOptimisticPlayback({ isPlaying: nextPlay });
+  updateRoomPlayback(roomId, { isPlaying: nextPlay }, prev).catch(() => {});
 });
+
 btnSkip.addEventListener('click', () => {
-  advanceRoomSong(roomId).catch(() => {});
+  if (!roomData) return;
+  advanceRoomSong(roomId, null, {
+    roomSnapshot: roomData,
+    nextItem: queuedSongs[0] || null,
+  }).catch(() => {});
 });
 
 btnPitchDown.addEventListener('click', () => {
   if (!roomData) return;
-  const currentPitch = Number(roomData.playback?.pitchSemitones) || 0;
-  if (!roomData.playback?.pitchBridgeActive && currentPitch === 0) {
-    showToast('กดปุ่ม 🎹 เปลี่ยนคีย์สด บนหน้าจอ Chrome ของคอม 1 ครั้ง เพื่อให้เสียงเปลี่ยนจริง', 'info');
+  const cur = clampPitch(roomData.playback?.pitchSemitones);
+  const next = clampPitch(cur - 1);
+  if (next === cur) return;
+  if (!roomData.playback?.pitchBridgeActive && cur === 0) {
+    showToast('กดปุ่มคีย์บนจอทีวีเพื่อเชื่อมเสียง', 'warn');
   }
-  updateRoomPlayback(roomId, { pitchSemitones: currentPitch - 1 }).catch(() => {});
+  const prev = applyOptimisticPlayback({ pitchSemitones: next });
+  updateRoomPlayback(roomId, { pitchSemitones: next }, prev).catch(() => {});
 });
+
 btnPitchUp.addEventListener('click', () => {
   if (!roomData) return;
-  const currentPitch = Number(roomData.playback?.pitchSemitones) || 0;
-  if (!roomData.playback?.pitchBridgeActive && currentPitch === 0) {
-    showToast('กดปุ่ม 🎹 เปลี่ยนคีย์สด บนหน้าจอ Chrome ของคอม 1 ครั้ง เพื่อให้เสียงเปลี่ยนจริง', 'info');
+  const cur = clampPitch(roomData.playback?.pitchSemitones);
+  const next = clampPitch(cur + 1);
+  if (next === cur) return;
+  if (!roomData.playback?.pitchBridgeActive && cur === 0) {
+    showToast('กดปุ่มคีย์บนจอทีวีเพื่อเชื่อมเสียง', 'warn');
   }
-  updateRoomPlayback(roomId, { pitchSemitones: currentPitch + 1 }).catch(() => {});
+  const prev = applyOptimisticPlayback({ pitchSemitones: next });
+  updateRoomPlayback(roomId, { pitchSemitones: next }, prev).catch(() => {});
 });
+
 btnPitchReset.addEventListener('click', () => {
-  updateRoomPlayback(roomId, { pitchSemitones: 0 }).catch(() => {});
+  if (!roomData) return;
+  const prev = applyOptimisticPlayback({ pitchSemitones: 0 });
+  updateRoomPlayback(roomId, { pitchSemitones: 0 }, prev).catch(() => {});
 });
+
 btnSearchKey.addEventListener('click', () => {
   if (!roomData?.currentSong) return;
   const cleaned = cleanTitleForKeySearch(roomData.currentSong.title);
-  const p = roomData.playback?.pitchSemitones || 0;
+  const p = clampPitch(roomData.playback?.pitchSemitones);
   searchInput.value = cleaned;
   runSearch(cleaned, 'key', p);
 });
 
 btnMute.addEventListener('click', () => {
   if (!roomData) return;
-  updateRoomPlayback(roomId, { isMuted: !roomData.playback?.isMuted }).catch(() => {});
+  const nextMuted = !roomData.playback?.isMuted;
+  const prev = applyOptimisticPlayback({ isMuted: nextMuted });
+  updateRoomPlayback(roomId, { isMuted: nextMuted }, prev).catch(() => {});
 });
-volumeSlider.addEventListener('change', () => {
+
+volumeSlider.addEventListener('input', () => {
   const val = Number(volumeSlider.value);
-  volumeLabel.textContent = `${val}%`;
-  updateRoomPlayback(roomId, { volume: val, isMuted: val === 0 }).catch(() => {});
+  volumeLabel.textContent = val === 0 ? 'ปิด' : `${val}%`;
+  btnMute.innerHTML = val === 0 ? SVG_MUTE : SVG_VOL;
+});
+
+volumeSlider.addEventListener('change', () => {
+  if (!roomData) return;
+  const val = Number(volumeSlider.value);
+  const prev = applyOptimisticPlayback({ volume: val, isMuted: val === 0 });
+  updateRoomPlayback(roomId, { volume: val, isMuted: val === 0 }, prev).catch(() => {});
 });
 
 btnTvQr.addEventListener('click', () => {
   if (!roomData) return;
-  updateRoomPlayback(roomId, { showQr: roomData.playback?.showQr === false }).catch(() => {});
+  const nextShow = roomData.playback?.showQr === false;
+  const prev = applyOptimisticPlayback({ showQr: nextShow });
+  updateRoomPlayback(roomId, { showQr: nextShow }, prev).catch(() => {});
 });
 
 btnShareQr.addEventListener('click', async () => {
@@ -540,7 +628,7 @@ btnCopyUrl.addEventListener('click', async () => {
   if (!lastShareUrl) return;
   try {
     await navigator.clipboard.writeText(lastShareUrl);
-    showToast('คัดลอกลิงก์แล้ว!', 'success');
+    showToast('คัดลอกแล้ว', 'success');
   } catch {
     showToast('คัดลอกไม่สำเร็จ', 'error');
   }
@@ -562,7 +650,10 @@ tabHistory.addEventListener('click', () => {
   queuePanel.classList.add('hidden');
 });
 
-connText.textContent = roomId || 'ไม่มีห้อง';
+connText.textContent = roomId || '----';
+authBannerText.textContent = isValidRoomId(roomId)
+  ? `เข้าสู่ระบบเพื่อเข้าห้อง ${roomId}`
+  : 'เข้าสู่ระบบด้วย Google';
 
 watchAuthState((user) => {
   currentUser = user;

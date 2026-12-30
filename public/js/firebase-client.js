@@ -22,6 +22,7 @@ import {
   serverTimestamp,
   arrayUnion,
   runTransaction,
+  writeBatch,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
 export const OperationType = {
@@ -162,11 +163,19 @@ export async function authFetch(url, options = {}) {
   return fetch(url, { ...options, headers });
 }
 
+export function extractRoomIdFromLocation(loc = window.location) {
+  const params = new URLSearchParams(loc.search || '');
+  const fromQuery = (params.get('room') || '').trim().toUpperCase();
+  if (fromQuery) return fromQuery;
+  const match = String(loc.pathname || '').match(/^\/(?:t|r|p)\/([a-zA-Z0-9_-]{6,32})\/?$/);
+  return match ? match[1].toUpperCase() : '';
+}
+
 export function generateRoomId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const buf = new Uint8Array(8);
+  const buf = new Uint8Array(6);
   crypto.getRandomValues(buf);
-  return 'K-' + Array.from(buf, (b) => chars[b % chars.length]).join('');
+  return Array.from(buf, (b) => chars[b % chars.length]).join('');
 }
 
 export function isValidRoomId(roomId) {
@@ -210,7 +219,7 @@ export async function createRoom(user, roomName = 'ห้องคาราโ�
 
 export async function joinRoom(user, roomId) {
   if (!isValidRoomId(roomId)) {
-    throw new Error('รหัสห้องไม่ถูกต้อง (ตัวอย่าง: K-AB12CD34)');
+    throw new Error('รหัสห้องไม่ถูกต้อง (เช่น AB12CD)');
   }
   const { db } = await getFirebaseClients();
   const roomRef = doc(db, 'rooms', roomId);
@@ -319,7 +328,40 @@ function sanitizeSongPayload(song, user) {
   };
 }
 
-export async function addSongToRoom(roomId, user, song, mode = 'queue', currentQueue = [], currentSong = null) {
+const playbackQueues = new Map();
+
+function buildNextPlayback(cur = {}, patch = {}) {
+  const curSeekSeq = Math.max(0, Math.min(1000000000, Math.round(Number(cur.seekSeq) || 0)));
+  const wantsSeekBump = Boolean(patch.__bumpSeek) || (patch.seekSeq !== undefined && Number(patch.seekSeq) > curSeekSeq);
+  const nextSeekSeq = wantsSeekBump ? Math.min(1000000000, curSeekSeq + 1) : curSeekSeq;
+  const curVol = Number.isFinite(Number(cur.volume)) ? Math.round(Number(cur.volume)) : 85;
+  return {
+    isPlaying: patch.isPlaying !== undefined ? Boolean(patch.isPlaying) : Boolean(cur.isPlaying),
+    pitchSemitones: patch.pitchSemitones !== undefined
+      ? Math.max(-6, Math.min(6, Math.round(Number(patch.pitchSemitones) || 0)))
+      : Math.max(-6, Math.min(6, Math.round(Number(cur.pitchSemitones) || 0))),
+    volume: patch.volume !== undefined
+      ? Math.max(0, Math.min(100, Math.round(Number(patch.volume) || 0)))
+      : Math.max(0, Math.min(100, curVol)),
+    isMuted: patch.isMuted !== undefined ? Boolean(patch.isMuted) : Boolean(cur.isMuted),
+    seekSeq: nextSeekSeq,
+    seekTarget: patch.seekTarget !== undefined
+      ? Math.max(0, Math.min(7200, Number(patch.seekTarget) || 0))
+      : Math.max(0, Math.min(7200, Number(cur.seekTarget) || 0)),
+    showQr: patch.showQr !== undefined ? Boolean(patch.showQr) : (cur.showQr !== undefined ? Boolean(cur.showQr) : true),
+    pitchBridgeActive: patch.pitchBridgeActive !== undefined ? Boolean(patch.pitchBridgeActive) : Boolean(cur.pitchBridgeActive),
+  };
+}
+
+export async function addSongToRoom(
+  roomId,
+  user,
+  song,
+  mode = 'queue',
+  currentQueue = [],
+  currentSong = null,
+  roomSnapshot = null,
+) {
   const { db } = await getFirebaseClients();
   const roomRef = doc(db, 'rooms', roomId);
   const queueCol = collection(db, 'rooms', roomId, 'queue');
@@ -327,42 +369,44 @@ export async function addSongToRoom(roomId, user, song, mode = 'queue', currentQ
 
   try {
     if (mode === 'play_now' || !currentSong) {
-      const queueId = crypto.randomUUID ? crypto.randomUUID() : `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const roomSnap = await getDoc(roomRef);
-      const roomData = roomSnap.data() || {};
+      const queueId = crypto.randomUUID
+        ? crypto.randomUUID()
+        : `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const roomData = roomSnapshot || (await getDoc(roomRef)).data() || {};
+      const prevSong = roomData.currentSong || null;
       const pb = roomData.playback || {};
-      // Record previous song as played if it was active
-      if (roomData.currentSong) {
-        await addDoc(queueCol, {
+      const nextPlayback = buildNextPlayback(pb, {
+        isPlaying: true,
+        pitchSemitones: 0,
+        seekTarget: 0,
+        __bumpSeek: true,
+      });
+
+      // Update active song first so TV starts loading in 1 round-trip
+      await updateDoc(roomRef, {
+        currentSong: { queueId, ...clean },
+        playback: nextPlayback,
+        updatedAt: serverTimestamp(),
+      });
+
+      // Record previous song in history asynchronously without blocking playback
+      if (prevSong && prevSong.videoId) {
+        addDoc(queueCol, {
           roomId,
-          videoId: String(roomData.currentSong.videoId).slice(0, 20),
-          title: String(roomData.currentSong.title).slice(0, 200),
-          channel: String(roomData.currentSong.channel || '').slice(0, 120),
-          durationText: String(roomData.currentSong.durationText || '').slice(0, 20),
-          durationSec: Math.max(0, Math.min(7200, Number(roomData.currentSong.durationSec) || 0)),
-          thumbnail: sanitizeHttpsUrl(roomData.currentSong.thumbnail),
+          videoId: String(prevSong.videoId).slice(0, 20),
+          title: String(prevSong.title || prevSong.videoId).slice(0, 200),
+          channel: String(prevSong.channel || '').slice(0, 120),
+          durationText: String(prevSong.durationText || '').slice(0, 20),
+          durationSec: Math.max(0, Math.min(7200, Number(prevSong.durationSec) || 0)),
+          thumbnail: sanitizeHttpsUrl(prevSong.thumbnail),
           status: 'played',
           order: Date.now(),
-          requestedBy: String(roomData.currentSong.requestedBy || 'ผู้ร้อง').trim().slice(0, 80) || 'ผู้ร้อง',
+          requestedBy: String(prevSong.requestedBy || 'ผู้ร้อง').trim().slice(0, 80) || 'ผู้ร้อง',
           requestedByUid: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        }).catch(() => {});
       }
-      await updateDoc(roomRef, {
-        currentSong: { queueId, ...clean },
-        playback: {
-          isPlaying: true,
-          pitchSemitones: 0,
-          volume: Number.isFinite(Number(pb.volume)) ? Math.max(0, Math.min(100, Math.round(pb.volume))) : 85,
-          isMuted: Boolean(pb.isMuted),
-          seekSeq: (Number(pb.seekSeq) || 0) + 1,
-          seekTarget: 0,
-          showQr: pb.showQr !== undefined ? Boolean(pb.showQr) : true,
-          pitchBridgeActive: Boolean(pb.pitchBridgeActive),
-        },
-        updatedAt: serverTimestamp(),
-      });
       return { startedImmediately: true };
     }
 
@@ -384,111 +428,177 @@ export async function addSongToRoom(roomId, user, song, mode = 'queue', currentQ
   }
 }
 
-export async function updateRoomPlayback(roomId, patch) {
-  const { db } = await getFirebaseClients();
-  const roomRef = doc(db, 'rooms', roomId);
+async function runPlaybackTransaction(db, roomRef, patch) {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(roomRef);
+    if (!snap.exists()) return;
+    const cur = snap.data().playback || {};
+    const next = buildNextPlayback(cur, patch);
+    tx.update(roomRef, { playback: next, updatedAt: serverTimestamp() });
+  });
+}
+
+async function flushPlaybackQueue(roomId) {
+  const state = playbackQueues.get(roomId);
+  if (!state || state.inFlight || !state.pendingPatch) return;
+
+  state.inFlight = true;
+  const patch = state.pendingPatch;
+  const basePlayback = state.latestBase;
+  const resolvers = state.resolvers;
+  state.pendingPatch = null;
+  state.resolvers = [];
+
   try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const cur = snap.data().playback || {};
-      const curSeekSeq = Math.max(0, Math.min(1000000000, Math.round(Number(cur.seekSeq) || 0)));
-      const nextSeekSeq = patch.seekSeq !== undefined && Number(patch.seekSeq) > curSeekSeq
-        ? Math.min(1000000000, curSeekSeq + 1)
-        : curSeekSeq;
-      const curVol = Number.isFinite(Number(cur.volume)) ? Math.round(Number(cur.volume)) : 85;
-      const next = {
-        isPlaying: patch.isPlaying !== undefined ? Boolean(patch.isPlaying) : Boolean(cur.isPlaying),
-        pitchSemitones: patch.pitchSemitones !== undefined
-          ? Math.max(-6, Math.min(6, Math.round(Number(patch.pitchSemitones) || 0)))
-          : Math.max(-6, Math.min(6, Math.round(Number(cur.pitchSemitones) || 0))),
-        volume: patch.volume !== undefined
-          ? Math.max(0, Math.min(100, Math.round(Number(patch.volume) || 0)))
-          : Math.max(0, Math.min(100, curVol)),
-        isMuted: patch.isMuted !== undefined ? Boolean(patch.isMuted) : Boolean(cur.isMuted),
-        seekSeq: nextSeekSeq,
-        seekTarget: patch.seekTarget !== undefined
-          ? Math.max(0, Math.min(7200, Number(patch.seekTarget) || 0))
-          : Math.max(0, Math.min(7200, Number(cur.seekTarget) || 0)),
-        showQr: patch.showQr !== undefined ? Boolean(patch.showQr) : (cur.showQr !== undefined ? Boolean(cur.showQr) : true),
-        pitchBridgeActive: patch.pitchBridgeActive !== undefined ? Boolean(patch.pitchBridgeActive) : Boolean(cur.pitchBridgeActive),
-      };
-      tx.update(roomRef, { playback: next, updatedAt: serverTimestamp() });
-    });
+    const { db } = await getFirebaseClients();
+    const roomRef = doc(db, 'rooms', roomId);
+    if (basePlayback) {
+      const next = buildNextPlayback(basePlayback, patch);
+      try {
+        await updateDoc(roomRef, { playback: next, updatedAt: serverTimestamp() });
+        state.latestBase = next;
+      } catch (err) {
+        if (err?.code === 'permission-denied') {
+          await runPlaybackTransaction(db, roomRef, patch);
+          state.latestBase = null;
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      await runPlaybackTransaction(db, roomRef, patch);
+    }
+    resolvers.forEach((r) => r.resolve());
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `rooms/${roomId}`);
+    try {
+      handleFirestoreError(err, OperationType.UPDATE, `rooms/${roomId}`);
+    } catch (wrapped) {
+      resolvers.forEach((r) => r.reject(wrapped));
+    }
+  } finally {
+    state.inFlight = false;
+    if (state.pendingPatch) {
+      flushPlaybackQueue(roomId);
+    } else {
+      playbackQueues.delete(roomId);
+    }
   }
 }
 
-export async function advanceRoomSong(roomId, expectedQueueId = null) {
+export function updateRoomPlayback(roomId, patch, basePlayback = null) {
+  return new Promise((resolve, reject) => {
+    let state = playbackQueues.get(roomId);
+    if (!state) {
+      state = { inFlight: false, pendingPatch: null, latestBase: null, resolvers: [] };
+      playbackQueues.set(roomId, state);
+    }
+    const normalized = { ...patch };
+    if (basePlayback && normalized.seekSeq !== undefined) {
+      const baseSeq = Math.max(0, Math.round(Number(basePlayback.seekSeq) || 0));
+      if (Number(normalized.seekSeq) > baseSeq) {
+        normalized.__bumpSeek = true;
+      }
+      delete normalized.seekSeq;
+    }
+    if (basePlayback && (!state.latestBase || (Number(basePlayback.seekSeq) || 0) >= (Number(state.latestBase.seekSeq) || 0))) {
+      state.latestBase = state.inFlight ? state.latestBase : { ...basePlayback };
+    }
+    state.pendingPatch = state.pendingPatch
+      ? { ...state.pendingPatch, ...normalized, __bumpSeek: Boolean(state.pendingPatch.__bumpSeek || normalized.__bumpSeek) }
+      : normalized;
+    state.resolvers.push({ resolve, reject });
+    flushPlaybackQueue(roomId);
+  });
+}
+
+export async function advanceRoomSong(roomId, expectedQueueId = null, { roomSnapshot = null, nextItem = null } = {}) {
   const { db } = await getFirebaseClients();
   const roomRef = doc(db, 'rooms', roomId);
   const queueCol = collection(db, 'rooms', roomId, 'queue');
 
+  const makeCurrent = (item) => (item
+    ? {
+        queueId: item.id,
+        videoId: item.videoId,
+        title: item.title,
+        channel: item.channel || '',
+        durationText: item.durationText || '',
+        durationSec: Math.max(0, Math.min(7200, Number(item.durationSec) || 0)),
+        thumbnail: sanitizeHttpsUrl(item.thumbnail),
+        requestedBy: String(item.requestedBy || 'ผู้ร้อง').trim().slice(0, 80) || 'ผู้ร้อง',
+        requestedByUid: item.requestedByUid || authInstance?.currentUser?.uid || 'unknown',
+      }
+    : null);
+
+  // Fast 1-RTT atomic batch when live snapshot and next item are available
+  if (roomSnapshot && (!expectedQueueId || roomSnapshot.currentSong?.queueId === expectedQueueId)) {
+    try {
+      const batch = writeBatch(db);
+      const nextCurrent = makeCurrent(nextItem);
+      const pb = roomSnapshot.playback || {};
+      const nextPlayback = buildNextPlayback(pb, {
+        isPlaying: Boolean(nextCurrent),
+        pitchSemitones: 0,
+        seekTarget: 0,
+        __bumpSeek: true,
+      });
+      if (nextItem && nextItem.id) {
+        batch.update(doc(db, 'rooms', roomId, 'queue', nextItem.id), {
+          status: 'played',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.update(roomRef, {
+        currentSong: nextCurrent,
+        playback: nextPlayback,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return;
+    } catch {
+      // Fall back to transaction on stale queue state or concurrent update
+    }
+  }
+
   try {
     const qSnap = await getDocs(query(queueCol, where('roomId', '==', roomId)));
-    const nextItem = qSnap.docs
+    const candidate = qSnap.docs
       .map((d) => ({ id: d.id, ref: d.ref, ...d.data() }))
       .filter((i) => i.status === 'queued')
       .sort((a, b) => (a.order || 0) - (b.order || 0))[0] || null;
 
-    let oldSong = null;
     await runTransaction(db, async (tx) => {
       const rSnap = await tx.get(roomRef);
       if (!rSnap.exists()) return;
       const rData = rSnap.data();
       if (expectedQueueId && (!rData.currentSong || rData.currentSong.queueId !== expectedQueueId)) {
-        return; // Prevent duplicate end events from double-skipping
+        return;
       }
       let freshNext = null;
-      if (nextItem) {
-        const nextSnap = await tx.get(nextItem.ref);
+      if (candidate) {
+        const nextSnap = await tx.get(candidate.ref);
         if (nextSnap.exists() && nextSnap.data().status === 'queued') {
-          freshNext = { id: nextSnap.id, ref: nextItem.ref, ...nextSnap.data() };
+          freshNext = { id: nextSnap.id, ref: candidate.ref, ...nextSnap.data() };
         }
       }
-      oldSong = rData.currentSong;
+      const nextCurrent = makeCurrent(freshNext);
       const pb = rData.playback || {};
-      const nextCurrent = freshNext
-        ? {
-            queueId: freshNext.id,
-            videoId: freshNext.videoId,
-            title: freshNext.title,
-            channel: freshNext.channel || '',
-            durationText: freshNext.durationText || '',
-            durationSec: Math.max(0, Math.min(7200, Number(freshNext.durationSec) || 0)),
-            thumbnail: sanitizeHttpsUrl(freshNext.thumbnail),
-            requestedBy: String(freshNext.requestedBy || 'ผู้ร้อง').trim().slice(0, 80) || 'ผู้ร้อง',
-            requestedByUid: freshNext.requestedByUid || authInstance?.currentUser?.uid || 'unknown',
-          }
-        : null;
+      const nextPlayback = buildNextPlayback(pb, {
+        isPlaying: Boolean(nextCurrent),
+        pitchSemitones: 0,
+        seekTarget: 0,
+        __bumpSeek: true,
+      });
 
       if (freshNext) {
         tx.update(freshNext.ref, { status: 'played', updatedAt: serverTimestamp() });
       }
       tx.update(roomRef, {
         currentSong: nextCurrent,
-        playback: {
-          isPlaying: Boolean(nextCurrent),
-          pitchSemitones: 0,
-          volume: Number.isFinite(Number(pb.volume)) ? Math.max(0, Math.min(100, Math.round(pb.volume))) : 85,
-          isMuted: Boolean(pb.isMuted),
-          seekSeq: Math.min(1000000000, (Number(pb.seekSeq) || 0) + 1),
-          seekTarget: 0,
-          showQr: pb.showQr !== undefined ? Boolean(pb.showQr) : true,
-          pitchBridgeActive: Boolean(pb.pitchBridgeActive),
-        },
+        playback: nextPlayback,
         updatedAt: serverTimestamp(),
       });
     });
-
-    if (oldSong && oldSong.queueId) {
-      // Ensure the finished song is also recorded if it wasn't originally from a queue doc
-      const maybeDoc = await getDoc(doc(db, 'rooms', roomId, 'queue', oldSong.queueId));
-      if (!maybeDoc.exists() && oldSong.requestedByUid) {
-        // Keep history lean; skip creating duplicate if owned by another user
-      }
-    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `rooms/${roomId}`);
   }

@@ -3,54 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KaraokeTube — จอทีวี</title>
+  <title>จอทีวี — KaraokeTube</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/common.css">
   <link rel="stylesheet" href="/css/tv.css">
 </head>
 <body class="tv-body">
-  <!-- Fullscreen YouTube Stage -->
   <div class="tv-stage">
     <div id="yt-player" style="width:100%;height:100%"></div>
   </div>
 
-  <!-- Idle Lounge Screen -->
+  <!-- Idle Screen -->
   <section id="tv-idle" class="tv-idle">
-    <div class="tv-idle-card glass-panel">
-      <div class="tv-idle-copy">
-        <h1><span class="gradient-text">KaraokeTube</span></h1>
-        <p>สแกน QR Code ด้วยมือถือเพื่อค้นหาเพลงคาราโอเกะบน YouTube จัดคิว ข้ามเพลง และปรับคีย์แบบสดๆ ได้เลย</p>
-        <div class="tv-info-pills">
-          <span class="info-pill">🔑 รหัสห้อง: <strong id="idle-room-code">----</strong></span>
-          <span class="info-pill"><span id="idle-conn-dot" class="status-dot"></span> <span id="idle-conn-text">รอเริ่มใช้งาน</span></span>
-          <span class="info-pill hidden" id="idle-bridge-pill">🎹 เปลี่ยนคีย์สดพร้อม</span>
+    <div class="tv-lobby-card">
+      <div class="tv-lobby-copy">
+        <div class="tv-lobby-brand">KaraokeTube</div>
+        <h1>รอเพลงถัดไป</h1>
+        <p>สแกน QR ด้วยมือถือเพื่อค้นหาและเพิ่มเพลง</p>
+        <div class="tv-meta-row">
+          <span class="tv-code-chip">รหัส <strong id="idle-room-code">----</strong></span>
+          <span style="display:inline-flex;align-items:center;gap:6px">
+            <span id="idle-conn-dot" class="status-dot"></span>
+            <span id="idle-conn-text">รอเชื่อมต่อ</span>
+          </span>
+          <span id="idle-bridge-pill" class="hidden" style="color:var(--accent-ok)">เชื่อมเสียงแล้ว</span>
         </div>
-        <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
-          <button id="btn-idle-start" class="btn btn-primary">🎤 เริ่มเปิดจอคาราโอเกะ</button>
-          <button id="btn-idle-bridge" class="btn btn-ghost">🎹 เปิดระบบเปลี่ยนคีย์สด</button>
+        <div class="tv-lobby-actions">
+          <button id="btn-idle-start" class="btn btn-primary">เริ่มใช้งาน</button>
+          <button id="btn-idle-bridge" class="btn btn-secondary">เชื่อมเสียงเปลี่ยนคีย์</button>
         </div>
-        <div id="idle-auth-fallback" class="hidden" style="margin-top:12px"></div>
+        <div id="idle-auth-fallback" class="hidden"></div>
       </div>
-      <div class="tv-qr-big">
-        <img id="idle-qr-img" alt="QR Code สำหรับสแกนเข้ามือถือ" class="hidden">
-        <div id="idle-qr-placeholder" style="width:210px;height:210px;display:flex;align-items:center;justify-content:center;color:#555;font-size:0.9rem;font-weight:600;text-align:center;padding:12px">กดเริ่มเปิดจอเพื่อสร้าง QR Code</div>
-        <span>สแกนเพื่อเลือกเพลง</span>
+      <div class="tv-qr-frame">
+        <img id="idle-qr-img" alt="QR Code เข้าห้อง" class="hidden">
+        <div id="idle-qr-placeholder" class="tv-qr-placeholder">กดเริ่มใช้งานเพื่อสร้าง QR</div>
+        <span>สแกนเพื่อสั่งเพลง</span>
       </div>
     </div>
   </section>
 
-  <!-- Embed Error Overlay (e.g. YouTube error 101 / 150) -->
-  <section id="tv-error" class="tv-loading hidden">
-    <div class="tv-loading-card glass-panel">
-      <div style="font-size:2.4rem;margin-bottom:8px">⚠️</div>
-      <h2 id="error-title">คลิปนี้เล่นในกรอบเว็บไม่ได้</h2>
-      <p id="error-subtitle">เจ้าของคลิปอาจปิดการฝังวิดีโอนอก YouTube — กดข้ามเพลง หรือลองค้นหาเวอร์ชันคาราโอเกะอื่นจากมือถือครับ</p>
-      <div class="tv-loading-actions">
-        <button id="btn-error-skip" class="btn btn-primary">⏭ ข้ามเพลงนี้</button>
-        <a id="btn-error-open-yt" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">เปิดบน YouTube</a>
+  <!-- Error Overlay -->
+  <section id="tv-error" class="tv-error hidden">
+    <div class="tv-error-card panel">
+      <h2 id="error-title">เล่นคลิปนี้ไม่ได้</h2>
+      <p id="error-subtitle">คลิปนี้อาจปิดการฝังวิดีโอนอก YouTube</p>
+      <div class="tv-error-actions">
+        <button id="btn-error-skip" class="btn btn-primary">ข้ามเพลง</button>
+        <a id="btn-error-open-yt" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">เปิด YouTube</a>
       </div>
     </div>
   </section>
@@ -58,49 +60,106 @@
   <!-- Auto-fading Top HUD -->
   <header id="tv-top-hud" class="tv-top-hud">
     <div class="tv-now-playing">
-      <span class="tv-now-badge" id="hud-play-state">🎤 พร้อมใช้งาน</span>
+      <span id="hud-play-dot" class="status-dot"></span>
       <div class="tv-now-title" id="hud-title">รอเลือกเพลง</div>
     </div>
     <div class="tv-hud-right">
-      <span id="key-badge" class="key-badge">Key: 0</span>
-      <button id="btn-pitch-bridge" class="btn btn-ghost" style="padding:7px 12px;font-size:0.84rem;border-radius:999px" title="เปิดหน้าต่างเปลี่ยนคีย์สด (Chrome/Edge)">🎹 เปลี่ยนคีย์สด</button>
-      <button id="btn-toggle-qr" class="hud-icon-btn" title="ซ่อน/แสดง QR (Q)">📱</button>
-      <button id="btn-fullscreen" class="hud-icon-btn" title="เต็มจอ (F)">⛶</button>
+      <button id="btn-key-menu" class="key-trigger-btn" type="button" aria-expanded="false" aria-controls="tv-key-popover">
+        <span id="key-live-dot" class="status-dot"></span>
+        <span id="key-badge-text">คีย์ 0</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6"/>
+        </svg>
+      </button>
+      <button id="btn-toggle-qr" class="hud-icon-btn" type="button" title="ซ่อน/แสดง QR (Q)" aria-label="ซ่อนหรือแสดง QR">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="3" y="14" width="7" height="7" rx="1"/>
+          <path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h.01"/>
+        </svg>
+      </button>
+      <button id="btn-fullscreen" class="hud-icon-btn" type="button" title="เต็มจอ (F)" aria-label="เต็มจอ">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>
+        </svg>
+      </button>
     </div>
   </header>
 
-  <!-- Persistent Pitch Bridge Prompt Banner (never auto-fades) -->
-  <div id="tv-bridge-banner" class="tv-bridge-banner hidden" role="status" aria-live="polite">
-    <span id="bridge-banner-text"></span>
-    <button id="btn-banner-bridge" class="btn btn-cyan" style="padding:8px 14px;font-size:0.86rem;border-radius:999px;white-space:nowrap">🎹 กดเชื่อมเปลี่ยนคีย์สด (1 ครั้ง)</button>
-    <a id="banner-bridge-link" class="btn btn-cyan hidden" style="padding:8px 14px;font-size:0.86rem;border-radius:999px;white-space:nowrap" target="_blank" rel="noopener noreferrer">🎹 เปิดหน้าเชื่อมเสียง</a>
+  <!-- In-page Key Dropdown Popover -->
+  <div id="tv-key-popover" class="tv-key-popover hidden" role="dialog" aria-label="ปรับคีย์เพลง">
+    <div class="popover-head">
+      <span>คีย์เพลง</span>
+      <button id="btn-tv-key-reset" class="popover-reset" type="button">รีเซ็ต</button>
+    </div>
+    <div class="popover-stepper">
+      <button id="btn-tv-key-down" class="popover-step-btn" type="button" aria-label="ลดคีย์">−</button>
+      <div id="tv-key-readout" class="popover-readout">0</div>
+      <button id="btn-tv-key-up" class="popover-step-btn" type="button" aria-label="เพิ่มคีย์">+</button>
+    </div>
+    <div class="key-preset-grid" id="key-preset-grid">
+      <button class="key-preset-btn" type="button" data-pitch="-4">-4</button>
+      <button class="key-preset-btn" type="button" data-pitch="-2">-2</button>
+      <button class="key-preset-btn" type="button" data-pitch="-1">-1</button>
+      <button class="key-preset-btn active" type="button" data-pitch="0">0</button>
+      <button class="key-preset-btn" type="button" data-pitch="1">+1</button>
+      <button class="key-preset-btn" type="button" data-pitch="2">+2</button>
+      <button class="key-preset-btn" type="button" data-pitch="4">+4</button>
+    </div>
+    <div class="popover-divider"></div>
+    <div class="popover-bridge-row">
+      <div class="popover-bridge-status">
+        <span id="popover-bridge-dot" class="status-dot"></span>
+        <span id="popover-bridge-status">ยังไม่เชื่อมเสียง</span>
+      </div>
+      <button id="btn-popover-bridge" class="btn btn-secondary" type="button">เชื่อมเสียง</button>
+      <a id="popover-bridge-link" class="btn btn-secondary hidden" target="_blank" rel="noopener noreferrer">เปิดหน้าต่าง</a>
+    </div>
   </div>
 
-  <!-- Bottom Ticker & QR Corner -->
+  <!-- Compact Floating Pill when key shifted & bridge inactive -->
+  <div id="tv-bridge-pill" class="tv-bridge-pill hidden" role="status" aria-live="polite">
+    <span id="bridge-pill-text">ยังไม่เชื่อมเสียง</span>
+    <button id="btn-pill-bridge" class="btn btn-secondary" type="button">เชื่อม</button>
+    <a id="pill-bridge-link" class="btn btn-secondary hidden" target="_blank" rel="noopener noreferrer">เปิด</a>
+  </div>
+
+  <!-- Bottom Ticker & Corner QR -->
   <div class="tv-bottom-bar">
     <div id="tv-next-ticker" class="tv-next-ticker hidden">
-      <span class="tv-next-label">ถัดไป:</span>
+      <span class="tv-next-label">ถัดไป</span>
       <span id="tv-next-text" class="tv-next-text"></span>
     </div>
     <div id="tv-qr-corner" class="tv-qr-corner hidden">
-      <img id="corner-qr-img" alt="QR Code เพิ่มเพลง">
-      <div class="qr-label">สแกนเพิ่มเพลง<br>ห้อง: <span id="corner-room-code">----</span></div>
+      <img id="corner-qr-img" alt="QR Code">
+      <div class="qr-label" id="corner-room-code">----</div>
     </div>
   </div>
 
-  <!-- Big Center HUD Toast -->
+  <!-- Minimal Center Feedback -->
   <div id="tv-center-toast" class="tv-center-toast"></div>
 
-  <!-- 1-Click Start / Sign-in Overlay when ?room= is set -->
+  <!-- Unlock / Start Overlay with immediate QR -->
   <section id="tv-unlock" class="tv-unlock hidden">
-    <div class="tv-unlock-card glass-panel">
-      <h1>🎤 พร้อมร้อง <span class="gradient-text">คาราโอเกะ</span> หรือยัง?</h1>
-      <p id="unlock-desc">กดปุ่มด้านล่าง 1 ครั้งเพื่อเปิดระบบเสียง YouTube และรับคำสั่งจากมือถือ</p>
-      <button id="btn-unlock" class="btn btn-primary tv-unlock-btn">🎤 เริ่มเปิดจอคาราโอเกะ</button>
-      <div id="unlock-auth-fallback" class="hidden" style="margin-top:14px"></div>
-      <div class="tv-unlock-meta">
-        <div class="info-pill">🔑 รหัสห้อง: <strong id="unlock-room-code">----</strong></div>
-        <button id="btn-unlock-bridge" class="btn btn-ghost" style="padding:8px 14px;font-size:0.88rem">🎹 เปิดระบบเปลี่ยนคีย์สด</button>
+    <div class="tv-lobby-card">
+      <div class="tv-lobby-copy">
+        <div class="tv-lobby-brand">KaraokeTube</div>
+        <h1>พร้อมเปิดจอทีวี</h1>
+        <p id="unlock-desc">กดเริ่ม 1 ครั้งเพื่อเปิดเสียงและรับคำสั่งจากมือถือ</p>
+        <div class="tv-meta-row">
+          <span class="tv-code-chip">รหัส <strong id="unlock-room-code">----</strong></span>
+        </div>
+        <div class="tv-lobby-actions">
+          <button id="btn-unlock" class="btn btn-primary">เริ่มใช้งาน</button>
+          <a id="btn-mobile-switch" class="btn btn-secondary hidden" href="/">เปิดรีโมทบนเครื่องนี้</a>
+        </div>
+        <div id="unlock-auth-fallback" class="hidden"></div>
+      </div>
+      <div class="tv-qr-frame">
+        <img id="unlock-qr-img" alt="QR Code เข้าห้อง" class="hidden">
+        <div id="unlock-qr-placeholder" class="tv-qr-placeholder">กำลังโหลด QR</div>
+        <span>สแกนเข้าห้องทันที</span>
       </div>
     </div>
   </section>

@@ -87,17 +87,39 @@ function normalizeYtSearchItem(video) {
   };
 }
 
-export function createYoutubeSearcher({ ytSearchFn = yts } = {}) {
+export function createYoutubeSearcher({
+  ytSearchFn = yts,
+  cacheTtlMs = 5 * 60 * 1000,
+  maxCacheEntries = 100,
+} = {}) {
+  const cache = new Map();
+
   return {
     async search(rawQuery, { filterMode = 'karaoke', pitch = 0, limit = 12 } = {}) {
       const query = buildSearchQuery(rawQuery, filterMode, pitch);
       if (!query) return { query: '', items: [] };
 
       const safeLimit = Math.max(1, Math.min(20, Number(limit) || 12));
+      const cacheKey = `${query}|${safeLimit}`;
+      const now = Date.now();
+      const cached = cache.get(cacheKey);
+      if (cached && now - cached.createdAt < cacheTtlMs) {
+        return cached.result;
+      }
+
       const res = await ytSearchFn(query);
       const videos = Array.isArray(res?.videos) ? res.videos : [];
       const items = videos.map(normalizeYtSearchItem).filter(Boolean).slice(0, safeLimit);
-      return { query, items };
+      const result = { query, items };
+
+      if (cache.has(cacheKey)) cache.delete(cacheKey);
+      cache.set(cacheKey, { createdAt: now, result });
+      if (cache.size > maxCacheEntries) {
+        const oldestKey = cache.keys().next().value;
+        cache.delete(oldestKey);
+      }
+
+      return result;
     },
   };
 }
