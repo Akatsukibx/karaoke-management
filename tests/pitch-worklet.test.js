@@ -115,3 +115,91 @@ test('soundtouch-processor dynamically shifts a 440 Hz stereo sine wave accurate
     );
   }
 });
+
+test('chrome-extension soundtouch-core shifts 440 Hz accurately in 2048-frame ScriptProcessor loop', () => {
+  const corePath = path.resolve(__dirname, '../chrome-extension/soundtouch-core.js');
+  const coreCode = fs.readFileSync(corePath, 'utf8');
+  const sandbox = {
+    console,
+    Math,
+    Float32Array,
+    Int32Array,
+    Uint32Array,
+    Array,
+    Number,
+    Object,
+    Map,
+    Set,
+    Error,
+    TypeError,
+    RangeError,
+    isFinite,
+    isNaN,
+    globalThis: null,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(coreCode, sandbox);
+
+  const SoundTouchCtor = sandbox.KaraokeSoundTouch;
+  assert.equal(typeof SoundTouchCtor, 'function');
+
+  const sampleRate = 48000;
+  const inputFreq = 440;
+  const bufferSize = 2048;
+  const st = new SoundTouchCtor({ sampleRate });
+  const inInterleaved = new Float32Array(bufferSize * 2);
+  const outInterleaved = new Float32Array(bufferSize * 2);
+
+  let sampleIdx = 0;
+  for (const semi of [0, -2, -4, 3, 0]) {
+    const blocks = Math.ceil(sampleRate / bufferSize);
+    const totalFrames = blocks * bufferSize;
+    const outAll = new Float32Array(totalFrames);
+
+    for (let b = 0; b < blocks; b++) {
+      for (let i = 0; i < bufferSize; i++) {
+        const s = Math.sin((2 * Math.PI * inputFreq * sampleIdx) / sampleRate);
+        sampleIdx++;
+        inInterleaved[i * 2] = s;
+        inInterleaved[i * 2 + 1] = s;
+      }
+
+      st.pitch = 2 ** (semi / 12);
+      st.inputBuffer.putSamples(inInterleaved, 0, bufferSize);
+      st.process();
+
+      const available = st.outputBuffer.frameCount;
+      const toExtract = Math.min(available, bufferSize);
+      if (toExtract > 0) {
+        st.outputBuffer.extract(outInterleaved, 0, toExtract);
+        st.outputBuffer.receive(toExtract);
+        for (let i = 0; i < toExtract; i++) {
+          const l = outInterleaved[i * 2];
+          outAll[b * bufferSize + i] = Number.isFinite(l) ? l : 0;
+        }
+      }
+    }
+
+    const start = Math.floor(totalFrames * 0.5);
+    const end = totalFrames - 500;
+    let sumSq = 0;
+    let zeroCrossings = 0;
+    for (let i = start; i < end; i++) {
+      sumSq += outAll[i] * outAll[i];
+      if (outAll[i - 1] <= 0 && outAll[i] > 0) {
+        zeroCrossings++;
+      }
+    }
+
+    const rms = Math.sqrt(sumSq / (end - start));
+    const estFreq = (zeroCrossings * sampleRate) / (end - start);
+    const expectedFreq = inputFreq * (2 ** (semi / 12));
+    const relErr = Math.abs(estFreq - expectedFreq) / expectedFreq;
+
+    assert.ok(rms > 0.5, `Expected core RMS > 0.5 at ${semi} semitones, got ${rms.toFixed(3)}`);
+    assert.ok(
+      relErr <= 0.03,
+      `Expected core ~${expectedFreq.toFixed(1)} Hz at ${semi} semitones, got ${estFreq.toFixed(1)} Hz (${(relErr * 100).toFixed(2)}% error)`,
+    );
+  }
+});

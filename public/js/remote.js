@@ -121,6 +121,24 @@ function cleanTitleForKeySearch(title) {
     .slice(0, 60);
 }
 
+// Prevent pinch/gesture/double-tap zoom on mobile while keeping single-finger taps fast
+['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+});
+document.addEventListener('touchmove', (e) => {
+  if (e.touches && e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
+function clearSearchResults({ clearInput = false } = {}) {
+  resultsContainer.innerHTML = '';
+  resultsContainer.classList.add('hidden');
+  if (clearInput) {
+    searchInput.value = '';
+    searchInput.blur();
+  }
+}
+
 async function ensureAuth() {
   if (currentUser) return currentUser;
   const user = await signInWithGoogle(authFallback);
@@ -179,6 +197,7 @@ function renderSearchResults(items) {
       try {
         const user = await ensureAuth();
         if (!user) return;
+        clearSearchResults({ clearInput: true });
         const { startedImmediately } = await addSongToRoom(
           roomId,
           user,
@@ -202,6 +221,7 @@ function renderSearchResults(items) {
       try {
         const user = await ensureAuth();
         if (!user) return;
+        clearSearchResults({ clearInput: true });
         await addSongToRoom(roomId, user, item, 'play_next', queuedSongs, roomData?.currentSong, roomData);
         showToast('แทรกคิวถัดไปแล้ว', 'success');
       } catch {
@@ -217,7 +237,7 @@ function renderSearchResults(items) {
       try {
         const user = await ensureAuth();
         if (!user) return;
-        resultsContainer.classList.add('hidden');
+        clearSearchResults({ clearInput: true });
         await addSongToRoom(roomId, user, item, 'play_now', queuedSongs, roomData?.currentSong, roomData);
         showToast('กำลังเปิดเพลง', 'success');
       } catch {
@@ -458,8 +478,7 @@ async function runQuickAdd() {
       roomData,
     );
     showToast(startedImmediately ? 'กำลังเปิดเพลง' : 'เพิ่มเข้าคิวแล้ว', 'success');
-    searchInput.value = '';
-    resultsContainer.classList.add('hidden');
+    clearSearchResults({ clearInput: true });
   } catch (err) {
     showToast(err.message || 'ไม่พบเพลง', 'error');
   } finally {
@@ -506,6 +525,12 @@ async function connectRoom(user) {
 
 btnGoogleSignin.addEventListener('click', () => signInWithGoogle(authFallback).catch(() => {}));
 searchForm.addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+searchInput.addEventListener('input', () => {
+  if (!searchInput.value.trim()) clearSearchResults();
+});
+searchInput.addEventListener('search', () => {
+  if (!searchInput.value.trim()) clearSearchResults();
+});
 btnQuickAdd.addEventListener('click', runQuickAdd);
 
 filterPills.forEach((pill) => {
@@ -514,6 +539,7 @@ filterPills.forEach((pill) => {
     pill.classList.add('active');
     filterMode = pill.dataset.mode || 'karaoke';
     if (searchInput.value.trim()) runSearch();
+    else clearSearchResults();
   });
 });
 

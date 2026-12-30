@@ -403,25 +403,124 @@ body.tv-body {
   background: var(--border);
 }
 
-.popover-bridge-row {
+.popover-mode-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.popover-mode-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }
 
 .popover-bridge-status {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 0.8rem;
+  gap: 6px;
+  font-size: 0.76rem;
   color: var(--text-secondary);
   min-width: 0;
 }
 
-.popover-bridge-row .btn {
-  padding: 6px 10px;
-  font-size: 0.78rem;
+.mode-switch-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mode-btn {
+  height: 34px;
+  padding: 0 8px;
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.mode-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.mode-btn.active:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.popover-gesture-hint {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--accent-warm);
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(229, 181, 103, 0.28);
+  background: rgba(229, 181, 103, 0.08);
+}
+
+/* Extension Install Modal */
+.tv-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.tv-modal-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-md);
+}
+
+.tv-modal-card h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 600;
+}
+
+.tv-modal-sub {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.tv-modal-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.tv-modal-steps code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.tv-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 /* Compact Floating Unlinked Pill */
@@ -436,17 +535,18 @@ body.tv-body {
   border: 1px solid rgba(229, 181, 103, 0.35);
   box-shadow: var(--shadow-md);
   color: var(--accent-warm);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 500;
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
   pointer-events: auto;
 }
 
 .tv-bridge-pill .btn {
-  padding: 5px 10px;
-  font-size: 0.78rem;
+  padding: 5px 9px;
+  font-size: 0.74rem;
 }
 
 /* Bottom Ticker & Corner QR */

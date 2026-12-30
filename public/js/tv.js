@@ -55,13 +55,20 @@ const tvKeyReadout = document.getElementById('tv-key-readout');
 const presetButtons = [...document.querySelectorAll('.key-preset-btn')];
 const popoverBridgeDot = document.getElementById('popover-bridge-dot');
 const popoverBridgeStatus = document.getElementById('popover-bridge-status');
-const btnPopoverBridge = document.getElementById('btn-popover-bridge');
+const btnModeExt = document.getElementById('btn-mode-ext');
+const btnModeShare = document.getElementById('btn-mode-share');
+const popoverGestureHint = document.getElementById('popover-gesture-hint');
 const popoverBridgeLink = document.getElementById('popover-bridge-link');
 
 const bridgePill = document.getElementById('tv-bridge-pill');
 const bridgePillText = document.getElementById('bridge-pill-text');
-const btnPillBridge = document.getElementById('btn-pill-bridge');
+const btnPillExt = document.getElementById('btn-pill-ext');
+const btnPillShare = document.getElementById('btn-pill-share');
 const pillBridgeLink = document.getElementById('pill-bridge-link');
+
+const extModal = document.getElementById('tv-ext-modal');
+const btnExtUseShare = document.getElementById('btn-ext-use-share');
+const btnExtModalClose = document.getElementById('btn-ext-modal-close');
 
 const nextTicker = document.getElementById('tv-next-ticker');
 const nextText = document.getElementById('tv-next-text');
@@ -102,9 +109,16 @@ let lastYtVolume = null;
 let lastYtMuted = null;
 let lastYtPlaying = null;
 let lastBroadcastKey = '';
+let lastExtSentKey = '';
 let qrLoadedForRoom = '';
 let hudFadeTimer = null;
 let toastTimer = null;
+
+// Extension vs Tab Share mode state
+let extensionDetected = Boolean(document.documentElement?.dataset?.ktExtension);
+let extensionHooked = false;
+let extensionNeedsGesture = false;
+let preferredAudioMode = 'auto'; // 'auto' | 'extension' | 'share'
 
 function formatKey(n) {
   return n > 0 ? `+${n}` : String(n);
@@ -114,10 +128,80 @@ function clampPitch(n) {
   return Math.max(-6, Math.min(6, Math.round(Number(n) || 0)));
 }
 
-function isBridgeEffective() {
-  return Boolean(roomData?.playback?.pitchBridgeActive)
-    || (localBridgeLastSeen > 0 && Date.now() - localBridgeLastSeen < 6500);
+function isTabShareActive() {
+  return localBridgeLastSeen > 0 && Date.now() - localBridgeLastSeen < 6500;
 }
+
+function isExtensionModeActive() {
+  return extensionDetected && preferredAudioMode !== 'share' && !isTabShareActive();
+}
+
+function isBridgeEffective() {
+  return isExtensionModeActive() || isTabShareActive() || Boolean(roomData?.playback?.pitchBridgeActive);
+}
+
+function sendExtensionState(enabled, pitchSemitones) {
+  if (!extensionDetected) return;
+  const clamped = clampPitch(pitchSemitones);
+  const key = `${enabled}:${clamped}`;
+  if (key === lastExtSentKey) return;
+  lastExtSentKey = key;
+  try {
+    window.postMessage(
+      {
+        source: 'karaoketube-page',
+        type: 'set-state',
+        enabled: Boolean(enabled),
+        pitchSemitones: clamped,
+      },
+      window.location.origin,
+    );
+  } catch {
+    // Ignore postMessage errors
+  }
+}
+
+function pingExtension() {
+  try {
+    window.postMessage({ source: 'karaoketube-page', type: 'page-hello' }, window.location.origin);
+  } catch {
+    // Ignore postMessage errors
+  }
+}
+
+function syncExtensionDetected() {
+  extensionDetected = true;
+  if (preferredAudioMode !== 'share' && !isTabShareActive()) {
+    const pitch = clampPitch(roomData?.playback?.pitchSemitones);
+    sendExtensionState(true, pitch);
+    if (unlocked && roomData && isValidRoomId(roomId) && !roomData.playback?.pitchBridgeActive) {
+      updateRoomPlayback(roomId, { pitchBridgeActive: true }, roomData.playback).catch(() => {});
+    }
+  }
+  if (roomData) {
+    applyRoomState(roomData);
+  } else {
+    renderKeyControls(0, isBridgeEffective());
+  }
+}
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window) return;
+  const data = event.data;
+  if (!data || data.source !== 'karaoketube-ext') return;
+
+  if (data.type === 'ext-hello') {
+    syncExtensionDetected();
+  } else if (data.type === 'ext-status') {
+    extensionHooked = Boolean(data.hooked);
+    extensionNeedsGesture = Boolean(data.needsGesture);
+    const pitch = clampPitch(roomData?.playback?.pitchSemitones);
+    renderKeyControls(pitch, isBridgeEffective());
+  }
+});
+
+pingExtension();
+setTimeout(pingExtension, 500);
 
 function waitForYtReady() {
   if (ytReady && ytPlayer) return Promise.resolve(ytPlayer);
@@ -222,7 +306,18 @@ function setPopoverOpen(next) {
   }
 }
 
+function openExtModal() {
+  extModal.classList.remove('hidden');
+}
+
+function closeExtModal() {
+  extModal.classList.add('hidden');
+}
+
 function renderKeyControls(pitch, effectiveBridgeActive) {
+  const extActive = isExtensionModeActive();
+  const shareActive = isTabShareActive();
+
   keyBadgeText.textContent = `คีย์ ${formatKey(pitch)}`;
   btnKeyMenu.classList.toggle('shifted', pitch !== 0);
   keyLiveDot.className = effectiveBridgeActive ? 'status-dot online' : 'status-dot';
@@ -238,12 +333,23 @@ function renderKeyControls(pitch, effectiveBridgeActive) {
   }
 
   popoverBridgeDot.className = effectiveBridgeActive ? 'status-dot online' : 'status-dot';
-  popoverBridgeStatus.textContent = effectiveBridgeActive ? 'เชื่อมเสียงแล้ว' : 'ยังไม่เชื่อมเสียง';
-  btnPopoverBridge.textContent = effectiveBridgeActive ? 'หยุด' : 'เชื่อมเสียง';
-  btnPopoverBridge.classList.toggle('hidden', !supportsTabAudioCapture && !effectiveBridgeActive);
-  if (!supportsTabAudioCapture && !effectiveBridgeActive) {
+  if (extActive) {
+    popoverBridgeStatus.textContent = 'เชื่อมเสียงแล้ว · Extension';
+  } else if (shareActive) {
+    popoverBridgeStatus.textContent = 'เชื่อมเสียงแล้ว · แชร์แท็บ';
+  } else if (!supportsTabAudioCapture) {
     popoverBridgeStatus.textContent = 'ใช้ Chrome บนคอม';
+  } else {
+    popoverBridgeStatus.textContent = 'ยังไม่เชื่อมเสียง';
   }
+
+  btnModeExt.textContent = extensionDetected ? 'Extension' : 'ติดตั้ง Extension';
+  btnModeExt.classList.toggle('active', extActive);
+  btnModeShare.textContent = shareActive ? 'หยุดแชร์' : 'แชร์เสียงแท็บ';
+  btnModeShare.classList.toggle('active', shareActive);
+  btnModeShare.classList.toggle('hidden', !supportsTabAudioCapture && !shareActive);
+
+  popoverGestureHint.classList.toggle('hidden', !(extActive && extensionNeedsGesture));
 }
 
 function updateBridgePill(song, pitch, effectiveBridgeActive) {
@@ -260,10 +366,13 @@ function updateBridgePill(song, pitch, effectiveBridgeActive) {
   bridgePill.classList.remove('hidden');
   if (supportsTabAudioCapture) {
     bridgePillText.textContent = `คีย์ ${formatKey(pitch)} · ยังไม่เชื่อมเสียง`;
-    btnPillBridge.classList.remove('hidden');
+    btnPillExt.textContent = extensionDetected ? 'Extension' : 'ติดตั้ง Extension';
+    btnPillExt.classList.remove('hidden');
+    btnPillShare.classList.remove('hidden');
   } else {
     bridgePillText.textContent = 'ใช้ Chrome บนคอมเพื่อเปลี่ยนคีย์สด';
-    btnPillBridge.classList.add('hidden');
+    btnPillExt.classList.add('hidden');
+    btnPillShare.classList.add('hidden');
   }
 }
 
@@ -315,8 +424,8 @@ function openPitchBridgeWindow() {
     pillBridgeLink.classList.remove('hidden');
     bridgePill.classList.remove('hidden');
     bridgePillText.textContent = 'เบราว์เซอร์บล็อกหน้าต่าง';
-    btnPillBridge.classList.add('hidden');
-    btnPopoverBridge.classList.add('hidden');
+    btnPillShare.classList.add('hidden');
+    btnPillExt.classList.add('hidden');
     showCenterToast('เปิดหน้าต่างถูกบล็อก', 'กดปุ่มเปิดลิงก์');
   } else {
     popoverBridgeLink.classList.add('hidden');
@@ -325,8 +434,35 @@ function openPitchBridgeWindow() {
   }
 }
 
-function handleBridgeAction() {
-  if (isBridgeEffective()) {
+function activateExtensionMode() {
+  if (!extensionDetected) {
+    openExtModal();
+    return;
+  }
+  preferredAudioMode = 'extension';
+  if (isTabShareActive()) {
+    try {
+      bridgeChannel?.postMessage({ type: 'tv-stop-bridge' });
+    } catch {
+      // Ignore closed channel
+    }
+    localBridgeLastSeen = 0;
+  }
+  const pitch = clampPitch(roomData?.playback?.pitchSemitones);
+  lastExtSentKey = '';
+  sendExtensionState(true, pitch);
+  if (roomData && isValidRoomId(roomId) && !roomData.playback?.pitchBridgeActive) {
+    const prev = { ...(roomData.playback || {}) };
+    roomData.playback = { ...prev, pitchBridgeActive: true };
+    updateRoomPlayback(roomId, { pitchBridgeActive: true }, prev).catch(() => {});
+  }
+  showCenterToast('เปิดโหมด Extension แล้ว', '', 1400);
+  if (roomData) applyRoomState(roomData);
+}
+
+function activateShareMode() {
+  closeExtModal();
+  if (isTabShareActive()) {
     try {
       bridgeChannel?.postMessage({ type: 'tv-stop-bridge' });
     } catch {
@@ -334,6 +470,10 @@ function handleBridgeAction() {
     }
     return;
   }
+  preferredAudioMode = 'share';
+  lastExtSentKey = '';
+  sendExtensionState(false, 0);
+  if (roomData) applyRoomState(roomData);
   openPitchBridgeWindow();
 }
 
@@ -342,6 +482,9 @@ function setPitchFromTv(nextPitch) {
   const clamped = clampPitch(nextPitch);
   const prevPlayback = roomData.playback ? { ...roomData.playback } : {};
   roomData.playback = { ...prevPlayback, pitchSemitones: clamped };
+  if (isExtensionModeActive()) {
+    sendExtensionState(true, clamped);
+  }
   applyRoomState(roomData);
   updateRoomPlayback(roomId, { pitchSemitones: clamped }, prevPlayback).catch(() => {});
 }
@@ -370,8 +513,13 @@ function applyRoomState(state) {
   const pitch = clampPitch(pb.pitchSemitones);
   const volume = Number.isFinite(Number(pb.volume)) ? Math.max(0, Math.min(100, Math.round(Number(pb.volume)))) : 85;
   const isMuted = Boolean(pb.isMuted);
+  const extActive = isExtensionModeActive();
+  const shareActive = isTabShareActive();
   const effectiveBridgeActive = isBridgeEffective();
 
+  if (extActive) {
+    sendExtensionState(true, pitch);
+  }
   broadcastPlaybackIfChanged(pitch, volume, isMuted);
 
   idleRoomCode.textContent = state.roomId;
@@ -380,7 +528,9 @@ function applyRoomState(state) {
   idleConnDot.className = 'status-dot online';
   idleConnText.textContent = 'พร้อมใช้งาน';
   idleBridgePill.classList.toggle('hidden', !effectiveBridgeActive);
+  idleBridgePill.textContent = extActive ? 'เชื่อมเสียงแล้ว · Extension' : 'เชื่อมเสียงแล้ว';
   btnIdleBridge.classList.toggle('hidden', !supportsTabAudioCapture);
+  btnIdleBridge.textContent = extActive ? 'โหมด Extension พร้อม' : 'เชื่อมเสียงเปลี่ยนคีย์';
   updateMobileSwitchLink(state.roomId);
 
   if (qrLoadedForRoom !== state.roomId) {
@@ -442,8 +592,9 @@ function applyRoomState(state) {
     ytPlayer.seekTo?.(Number(pb.seekTarget) || 0, true);
   }
 
-  const targetMuted = effectiveBridgeActive ? false : isMuted;
-  const targetVol = effectiveBridgeActive ? 100 : volume;
+  // Only lock YouTube player volume to 100 when Tab Share owns final output gain
+  const targetMuted = shareActive ? false : isMuted;
+  const targetVol = shareActive ? 100 : volume;
   if (lastYtMuted !== targetMuted) {
     if (targetMuted) ytPlayer.mute?.();
     else ytPlayer.unMute?.();
@@ -492,16 +643,26 @@ function setupBridgeMonitor(id) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'bridge-started') {
       localBridgeLastSeen = Date.now();
-      showCenterToast('เชื่อมเสียงแล้ว', '', 1600);
+      preferredAudioMode = 'share';
+      lastExtSentKey = '';
+      sendExtensionState(false, 0);
+      showCenterToast('เชื่อมเสียงแล้ว · แชร์แท็บ', '', 1600);
       if (roomData) applyRoomState(roomData);
     } else if (msg.type === 'bridge-heartbeat') {
       localBridgeLastSeen = Date.now();
     } else if (msg.type === 'bridge-stopped') {
       localBridgeLastSeen = 0;
-      if (roomData?.playback?.pitchBridgeActive) {
+      if (extensionDetected) {
+        preferredAudioMode = 'extension';
+        lastExtSentKey = '';
+        sendExtensionState(true, clampPitch(roomData?.playback?.pitchSemitones));
+        showCenterToast('สลับกลับโหมด Extension', '', 1500);
+      } else if (roomData?.playback?.pitchBridgeActive) {
         updateRoomPlayback(roomId, { pitchBridgeActive: false }, roomData.playback).catch(() => {});
+        showCenterToast('หยุดเชื่อมเสียงแล้ว', '', 1500);
+      } else {
+        showCenterToast('หยุดเชื่อมเสียงแล้ว', '', 1500);
       }
-      showCenterToast('หยุดเชื่อมเสียงแล้ว', '', 1500);
       if (roomData) applyRoomState(roomData);
     }
   });
@@ -515,7 +676,8 @@ function setupBridgeMonitor(id) {
     }
     const now = Date.now();
     if (
-      roomData?.playback?.pitchBridgeActive === true
+      !isExtensionModeActive()
+      && roomData?.playback?.pitchBridgeActive === true
       && unlockedAt > 0
       && now - unlockedAt > 6000
       && now - localBridgeLastSeen > 6500
@@ -550,6 +712,9 @@ async function attachRoom(id) {
       showCenterToast('ไม่พบห้องนี้', '');
       return;
     }
+    if (isExtensionModeActive() && !data.playback?.pitchBridgeActive) {
+      updateRoomPlayback(id, { pitchBridgeActive: true }, data.playback).catch(() => {});
+    }
     applyRoomState(data);
   });
 
@@ -575,6 +740,9 @@ async function handleStartOrUnlock(fallbackEl) {
     btnIdleStart.classList.add('hidden');
     await attachRoom(roomId);
     await waitForYtReady();
+    if (isExtensionModeActive()) {
+      sendExtensionState(true, clampPitch(roomData?.playback?.pitchSemitones));
+    }
     if (roomData) applyRoomState(roomData);
     showCenterToast('พร้อมใช้งาน', 'สแกน QR เพื่อสั่งเพลง', 1600);
   } catch {
@@ -584,9 +752,19 @@ async function handleStartOrUnlock(fallbackEl) {
 
 btnIdleStart.addEventListener('click', () => handleStartOrUnlock(idleAuthFallback));
 btnUnlock.addEventListener('click', () => handleStartOrUnlock(unlockAuthFallback));
-btnIdleBridge.addEventListener('click', openPitchBridgeWindow);
-btnPopoverBridge.addEventListener('click', handleBridgeAction);
-btnPillBridge.addEventListener('click', openPitchBridgeWindow);
+btnIdleBridge.addEventListener('click', () => {
+  if (extensionDetected) activateExtensionMode();
+  else openExtModal();
+});
+btnModeExt.addEventListener('click', activateExtensionMode);
+btnModeShare.addEventListener('click', activateShareMode);
+btnPillExt.addEventListener('click', activateExtensionMode);
+btnPillShare.addEventListener('click', activateShareMode);
+btnExtUseShare.addEventListener('click', activateShareMode);
+btnExtModalClose.addEventListener('click', closeExtModal);
+extModal.addEventListener('click', (e) => {
+  if (e.target === extModal) closeExtModal();
+});
 
 btnKeyMenu.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -635,9 +813,15 @@ btnFullscreen.addEventListener('click', () => {
 
 window.addEventListener('mousemove', wakeHud);
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && popoverOpen) {
-    setPopoverOpen(false);
-    return;
+  if (event.key === 'Escape') {
+    if (!extModal.classList.contains('hidden')) {
+      closeExtModal();
+      return;
+    }
+    if (popoverOpen) {
+      setPopoverOpen(false);
+      return;
+    }
   }
   if (!unlocked || !roomData || !isValidRoomId(roomId)) return;
   const key = event.key.toLowerCase();

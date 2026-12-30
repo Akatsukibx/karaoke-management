@@ -53,6 +53,12 @@ export function createKaraokeServer({ config, searcher, verifyTokenFn = null }) 
   app.get('/r/:roomId', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'remote.html')));
   app.get('/pitch-bridge', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'pitch-bridge.html')));
   app.get('/p/:roomId', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'pitch-bridge.html')));
+  app.get('/downloads/karaoketube-extension.zip', (_req, res) => {
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="karaoketube-extension.zip"');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(PUBLIC_DIR, 'downloads', 'karaoketube-extension.zip'));
+  });
   app.use(express.static(PUBLIC_DIR));
 
   // Unauthenticated health endpoint

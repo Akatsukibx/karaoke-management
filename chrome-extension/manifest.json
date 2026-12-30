@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "KaraokeTube Audio Bridge",
+  "version": "1.0.0",
+  "description": "เปลี่ยนคีย์เสียงคาราโอเกะอัตโนมัติบนหน้าจอทีวี KaraokeTube",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://ktube1.cloud.run/*",
+        "https://karaoke-tube-867572211599.asia-east1.run.app/*",
+        "https://karaoke-tube-t6eb5edyiq-de.a.run.app/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
+      ],
+      "js": ["tv-bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/embed/*",
+        "https://www.youtube-nocookie.com/embed/*"
+      ],
+      "js": ["soundtouch-core.js", "yt-pitch.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["soundtouch-processor.js"],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://www.youtube-nocookie.com/*"
+      ]
+    }
+  ],
+  "action": {
+    "default_title": "KaraokeTube Audio Bridge",
+    "default_popup": "popup.html"
+  }
+}

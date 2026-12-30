@@ -45,6 +45,12 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, 
     const worklet = await fetch(`${baseUrl}/vendor/soundtouch-processor.js`);
     assert.equal(worklet.status, 200);
     assert.match(worklet.headers.get('content-type') || '', /javascript/);
+    const extZip = await fetch(`${baseUrl}/downloads/karaoketube-extension.zip`);
+    assert.equal(extZip.status, 200);
+    assert.match(extZip.headers.get('content-type') || '', /zip/);
+    const zipBytes = new Uint8Array(await extZip.arrayBuffer());
+    assert.equal(zipBytes[0], 0x50); // 'P'
+    assert.equal(zipBytes[1], 0x4b); // 'K'
     const cfg = await fetch(`${baseUrl}/firebase-applet-config.json`).then((r) => r.json());
     assert.equal(cfg.firestoreDatabaseId, 'karaoke-tube-db');
 

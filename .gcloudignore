@@ -5,6 +5,7 @@
 /scripts/
 /docs/
 /tests/
+/chrome-extension/
 .next/cache/
 node_modules/.cache/
 .cache/

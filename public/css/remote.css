@@ -1,7 +1,27 @@
+html,
+body.remote-body {
+  touch-action: manipulation;
+  overscroll-behavior-y: none;
+  -webkit-text-size-adjust: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 body.remote-body {
   background: var(--bg);
   padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
   overflow-x: hidden;
+}
+
+body.remote-body input {
+  font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+body.remote-body button,
+body.remote-body a {
+  touch-action: manipulation;
 }
 
 .remote-app {
