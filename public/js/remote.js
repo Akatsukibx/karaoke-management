@@ -13,6 +13,11 @@ import {
   isValidRoomId,
   extractRoomIdFromLocation,
 } from './firebase-client.js';
+import {
+  disableYoutubeCaptions,
+  computeRemainingNudgeSec,
+  decideRemoteSyncAction,
+} from './remote-sync-utils.js';
 
 const SVG_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 const SVG_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
@@ -129,6 +134,12 @@ let remoteLastSyncAtMs = 0;
 let remoteSyncAnchorSec = 0;
 let remoteSyncAnchorLocalMs = 0;
 let remoteLastActualSeekAt = 0;
+let remoteRateNudgeTimer = null;
+let remoteNudgeActive = false;
+let remoteNudgePlannedSec = 0;
+let remoteNudgeStartedAt = 0;
+let remoteNudgeRate = 1;
+let remoteNudgeSettleUntil = 0;
 let remoteTapFallbackTimer = null;
 const DEFAULT_REMOTE_SYNC_OFFSET_SEC = -0.2;
 let remoteOffsetSec = (() => {
@@ -191,6 +202,51 @@ function clearTapFallbackTimer() {
     clearTimeout(remoteTapFallbackTimer);
     remoteTapFallbackTimer = null;
   }
+}
+
+function resetRemotePlaybackRate({ settleMs = 0 } = {}) {
+  const wasActive = remoteNudgeActive;
+  if (remoteRateNudgeTimer) {
+    clearTimeout(remoteRateNudgeTimer);
+    remoteRateNudgeTimer = null;
+  }
+  remoteNudgeActive = false;
+  remoteNudgePlannedSec = 0;
+  remoteNudgeStartedAt = 0;
+  remoteNudgeRate = 1;
+  if (settleMs > 0) {
+    remoteNudgeSettleUntil = Math.max(remoteNudgeSettleUntil, Date.now() + settleMs);
+  }
+  if (remoteYtReady && remoteYtPlayer) {
+    try {
+      const curRate = remoteYtPlayer.getPlaybackRate?.();
+      if (wasActive || (typeof curRate === 'number' && curRate !== 1)) {
+        remoteYtPlayer.setPlaybackRate?.(1);
+      }
+    } catch {
+      // Ignore playback rate errors
+    }
+  }
+}
+
+function startRemoteRateNudge({ rate, durationMs, plannedSec }) {
+  if (remoteRateNudgeTimer) {
+    clearTimeout(remoteRateNudgeTimer);
+    remoteRateNudgeTimer = null;
+  }
+  remoteNudgeActive = true;
+  remoteNudgePlannedSec = plannedSec;
+  remoteNudgeStartedAt = Date.now();
+  remoteNudgeRate = rate;
+  try {
+    remoteYtPlayer?.setPlaybackRate?.(rate);
+  } catch {
+    // Ignore playback rate errors
+  }
+  remoteRateNudgeTimer = setTimeout(() => {
+    remoteRateNudgeTimer = null;
+    resetRemotePlaybackRate({ settleMs: 900 });
+  }, durationMs);
 }
 
 function getExpectedTvTimeSec() {
@@ -268,19 +324,31 @@ function createRemoteYtPlayer() {
       modestbranding: 1,
       playsinline: 1,
       iv_load_policy: 3,
+      cc_load_policy: 0,
     },
     events: {
       onReady: () => {
         remoteYtReady = true;
         remoteYtPlayer.mute?.();
+        disableYoutubeCaptions(remoteYtPlayer);
         syncRemoteVideo({ forceSeek: true });
+      },
+      onApiChange: () => {
+        disableYoutubeCaptions(remoteYtPlayer);
       },
       onStateChange: (event) => {
         const st = event.data;
         if (st === 1 || st === 3) {
           remoteYtPlayer?.mute?.();
         }
+        if (st === 1 || st === 3 || st === 5) {
+          disableYoutubeCaptions(remoteYtPlayer);
+        }
+        if (st === 2 || st === 3) {
+          resetRemotePlaybackRate();
+        }
         if (st === 0) {
+          resetRemotePlaybackRate();
           remoteEndedQueueId = remoteLoadedQueueId;
           clearTapFallbackTimer();
           btnRemoteTapPlay?.classList.add('hidden');
@@ -296,6 +364,7 @@ function createRemoteYtPlayer() {
         // Never call advanceRoomSong from remote on ENDED (0)
       },
       onError: (event) => {
+        resetRemotePlaybackRate();
         if (!remoteVideoErrorEl) return;
         const code = event.data;
         remoteVideoErrorEl.textContent = (code === 101 || code === 150)
@@ -317,7 +386,7 @@ window.onYouTubeIframeAPIReady = () => {
   }
 };
 
-function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
+function syncRemoteVideo({ forceSeek = false, fromLivePulse = false, deltaHint = 0 } = {}) {
   const song = roomData?.currentSong || null;
   const pb = roomData?.playback || {};
 
@@ -329,6 +398,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     remoteVideoErrorEl?.classList.add('hidden');
     btnRemoteTapPlay?.classList.add('hidden');
     nowThumb?.classList.add('hidden');
+    resetRemotePlaybackRate();
     if (remoteLoadedQueueId !== null && remoteYtReady && remoteYtPlayer) {
       remoteYtPlayer.stopVideo?.();
     }
@@ -366,6 +436,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     } else {
       nowThumb.classList.add('hidden');
     }
+    resetRemotePlaybackRate();
     if (remoteYtReady && remoteYtPlayer) {
       remoteYtPlayer.pauseVideo?.();
     }
@@ -380,6 +451,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
   if (!remoteYtReady || !remoteYtPlayer) return;
 
   remoteYtPlayer.mute?.();
+  disableYoutubeCaptions(remoteYtPlayer);
   const targetSec = getExpectedTvTimeSec();
   const curSeekSeq = Number(pb.seekSeq) || 0;
   const st = remoteYtPlayer.getPlayerState?.();
@@ -394,6 +466,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     loadedNow = true;
     remoteVideoErrorEl?.classList.add('hidden');
     btnRemoteTapPlay?.classList.add('hidden');
+    resetRemotePlaybackRate();
     if (pb.isPlaying) {
       remoteYtPlayer.loadVideoById?.({ videoId: song.videoId, startSeconds: targetSec });
     } else {
@@ -407,24 +480,59 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     remoteSyncAnchorSec = seekToSec;
     remoteSyncAnchorLocalMs = Date.now();
     remoteNeedsPostLoadSnap = true;
+    resetRemotePlaybackRate({ settleMs: 900 });
     remoteLastActualSeekAt = Date.now();
     remoteYtPlayer.seekTo?.(Math.max(0, seekToSec + remoteOffsetSec), true);
+    disableYoutubeCaptions(remoteYtPlayer);
   } else if (!isEnded && (st === 1 || st === 2 || forceSeek)) {
     const playerCur = Number(remoteYtPlayer.getCurrentTime?.() || 0);
-    const drift = Math.abs(playerCur - targetSec);
-    let threshold = 0.5;
-    let cooldownOk = Date.now() - remoteLastActualSeekAt >= 2400;
-    if (forceSeek) {
-      threshold = 0.25;
-      cooldownOk = true;
-    } else if (fromLivePulse && remoteNeedsPostLoadSnap && remoteGotLiveTvPulse) {
-      threshold = 0.3;
-      cooldownOk = true;
+    const signedDrift = targetSec - playerCur;
+    const nowMs = Date.now();
+    const nudgeRemainingSec = remoteNudgeActive
+      ? computeRemainingNudgeSec({
+          plannedSec: remoteNudgePlannedSec,
+          rate: remoteNudgeRate,
+          startedAtMs: remoteNudgeStartedAt,
+          nowMs,
+        })
+      : 0;
+    const consumePostLoadSnap = Boolean(!forceSeek && fromLivePulse && remoteNeedsPostLoadSnap && remoteGotLiveTvPulse);
+    let availableRates = null;
+    try {
+      availableRates = typeof remoteYtPlayer.getAvailablePlaybackRates === 'function'
+        ? remoteYtPlayer.getAvailablePlaybackRates()
+        : null;
+    } catch {
+      availableRates = null;
+    }
+    const action = decideRemoteSyncAction({
+      signedDrift,
+      isPlaying: Boolean(pb.isPlaying),
+      playerState: st,
+      forceSeek,
+      deltaHint,
+      fromLivePulse,
+      needsPostLoadSnap: remoteNeedsPostLoadSnap,
+      gotLiveTvPulse: remoteGotLiveTvPulse,
+      nudgeActive: remoteNudgeActive,
+      nudgeRemainingSec,
+      nowMs,
+      lastActualSeekAtMs: remoteLastActualSeekAt,
+      settleUntilMs: remoteNudgeSettleUntil,
+      availableRates,
+    });
+    if (consumePostLoadSnap) {
       remoteNeedsPostLoadSnap = false;
     }
-    if (drift > threshold && cooldownOk) {
-      remoteLastActualSeekAt = Date.now();
+    if (action.type === 'cancel_nudge') {
+      resetRemotePlaybackRate({ settleMs: 900 });
+    } else if (action.type === 'nudge') {
+      startRemoteRateNudge(action);
+    } else if (action.type === 'seek') {
+      resetRemotePlaybackRate({ settleMs: 900 });
+      remoteLastActualSeekAt = nowMs;
       remoteYtPlayer.seekTo?.(targetSec, true);
+      disableYoutubeCaptions(remoteYtPlayer);
     }
   }
 
@@ -451,6 +559,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     clearTapFallbackTimer();
     btnRemoteTapPlay?.classList.add('hidden');
     if (!pb.isPlaying && (st === 1 || st === 3)) {
+      resetRemotePlaybackRate();
       remoteYtPlayer.pauseVideo?.();
     }
   }
@@ -1386,14 +1495,16 @@ btnToggleVideo?.addEventListener('click', () => {
 });
 
 function adjustRemoteSyncOffset(delta) {
+  const prevOffset = remoteOffsetSec;
   remoteOffsetSec = Math.max(-2, Math.min(2, Math.round((remoteOffsetSec + delta) * 10) / 10));
+  const appliedDelta = Math.round((remoteOffsetSec - prevOffset) * 10) / 10;
   try {
     localStorage.setItem('kt_remote_sync_offset', String(remoteOffsetSec));
   } catch {
     // Ignore storage errors
   }
   renderSyncOffsetButton();
-  syncRemoteVideo({ forceSeek: true });
+  syncRemoteVideo({ forceSeek: true, deltaHint: appliedDelta });
   if (remoteOffsetSec === 0) {
     showToast('รีเซ็ตเวลา 0 วิ', 'success');
   } else {
@@ -1445,7 +1556,9 @@ btnRemoteTapPlay?.addEventListener('click', () => {
   if (!remoteYtReady || !remoteYtPlayer) return;
   if (remoteEndedQueueId && remoteEndedQueueId === roomData?.currentSong?.queueId) return;
   remoteYtPlayer.mute?.();
+  resetRemotePlaybackRate({ settleMs: 900 });
   remoteYtPlayer.seekTo?.(getExpectedTvTimeSec(), true);
+  disableYoutubeCaptions(remoteYtPlayer);
   remoteYtPlayer.playVideo?.();
 });
 
@@ -1456,7 +1569,11 @@ setInterval(() => {
 }, 1000);
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && remoteVideoVisible && roomData?.currentSong) {
+  if (document.visibilityState !== 'visible') {
+    resetRemotePlaybackRate();
+    return;
+  }
+  if (remoteVideoVisible && roomData?.currentSong) {
     syncRemoteVideo({ forceSeek: true });
   }
 });
