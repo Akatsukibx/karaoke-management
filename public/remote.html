@@ -51,31 +51,35 @@
     <!-- Sign-in prompt (shown only when signed out) -->
     <section id="auth-banner" class="auth-card panel hidden">
       <p id="auth-banner-text">เข้าสู่ระบบเพื่อเข้าห้อง</p>
-      <button id="btn-google-signin" class="btn btn-primary" style="width:100%">เข้าสู่ระบบด้วย Google</button>
+      <button id="btn-google-signin" class="btn btn-primary auth-signin-btn">เข้าสู่ระบบด้วย Google</button>
       <div id="auth-fallback" class="hidden"></div>
     </section>
 
-    <!-- Search Card -->
-    <section class="search-card panel">
-      <form id="search-form" class="search-row">
-        <input id="search-input" class="input" type="search" placeholder="ค้นหาเพลงหรือศิลปิน" autocomplete="off">
-        <button id="btn-search" type="submit" class="btn btn-secondary search-submit-btn" aria-label="ค้นหา">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="m20 20-3.5-3.5"/>
-          </svg>
-        </button>
-      </form>
-      <div id="suggest-list" class="suggest-list hidden" role="listbox" aria-label="คำแนะนำชื่อเพลง"></div>
-      <div class="filter-pills" role="tablist" aria-label="ตัวกรองค้นหา">
-        <button class="pill active" type="button" data-mode="karaoke">คาราโอเกะ</button>
-        <button class="pill" type="button" data-mode="original">ต้นฉบับ</button>
-        <button class="pill" type="button" data-mode="female">คีย์หญิง</button>
-        <button class="pill" type="button" data-mode="male">คีย์ชาย</button>
-      </div>
-      <button id="btn-quick-add" type="button" class="btn btn-primary quick-add-btn">เล่นเพลงแรกอัตโนมัติ</button>
-      <div id="results-container" class="results-list hidden"></div>
-    </section>
+    <div class="remote-workspace">
+      <div class="remote-main-col">
+        <!-- Search Card -->
+        <section class="search-card panel">
+          <form id="search-form" class="search-row">
+            <input id="search-input" class="input" type="search" placeholder="ค้นหาเพลงหรือศิลปิน" autocomplete="off">
+            <button id="btn-search" type="submit" class="btn btn-secondary search-submit-btn" aria-label="ค้นหา">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5"/>
+              </svg>
+            </button>
+          </form>
+          <div id="suggest-list" class="suggest-list hidden" role="listbox" aria-label="คำแนะนำชื่อเพลง"></div>
+          <div class="search-toolbar">
+            <div class="filter-pills" role="tablist" aria-label="ตัวกรองค้นหา">
+              <button class="pill active" type="button" data-mode="karaoke">คาราโอเกะ</button>
+              <button class="pill" type="button" data-mode="original">ต้นฉบับ</button>
+              <button class="pill" type="button" data-mode="female">คีย์หญิง</button>
+              <button class="pill" type="button" data-mode="male">คีย์ชาย</button>
+            </div>
+            <button id="btn-quick-add" type="button" class="btn btn-primary quick-add-btn">เล่นเพลงแรกอัตโนมัติ</button>
+          </div>
+          <div id="results-container" class="results-list hidden"></div>
+        </section>
 
     <!-- Now Playing & Controls -->
     <section class="now-card panel">
@@ -135,21 +139,23 @@
         <input id="volume-slider" class="range-slider" type="range" min="0" max="100" value="85" aria-label="ระดับเสียง">
         <span id="volume-label" class="vol-label">85%</span>
       </div>
-    </section>
+      </section>
+      </div>
 
-    <!-- Queue & History -->
-    <section class="queue-card panel">
-      <div class="tab-bar">
-        <button id="tab-queue" class="tab-btn active" type="button">คิว (<span id="queue-count">0</span>)</button>
-        <button id="tab-history" class="tab-btn" type="button">ประวัติ (<span id="history-count">0</span>)</button>
-      </div>
-      <div id="queue-panel">
-        <div id="queue-list" class="queue-list"></div>
-      </div>
-      <div id="history-panel" class="hidden">
-        <div id="history-list" class="queue-list"></div>
-      </div>
-    </section>
+      <!-- Queue & History -->
+      <section class="queue-card panel">
+        <div class="tab-bar">
+          <button id="tab-queue" class="tab-btn active" type="button">คิว (<span id="queue-count">0</span>)</button>
+          <button id="tab-history" class="tab-btn" type="button">ประวัติ (<span id="history-count">0</span>)</button>
+        </div>
+        <div id="queue-panel">
+          <div id="queue-list" class="queue-list"></div>
+        </div>
+        <div id="history-panel" class="hidden">
+          <div id="history-list" class="queue-list"></div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <!-- Share QR Modal -->

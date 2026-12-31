@@ -723,3 +723,279 @@ body.remote-body a {
   color: var(--text-secondary);
   word-break: break-all;
 }
+
+/* Responsive layout wrappers (mobile-first) */
+.remote-workspace,
+.remote-main-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.auth-signin-btn {
+  width: 100%;
+}
+
+#auth-fallback {
+  width: 100%;
+}
+
+.search-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Pointer hover polish */
+@media (hover: hover) {
+  .pill:hover:not(.active) {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+
+  .key-step-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .key-reset-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+
+  .tab-btn:hover:not(.active) {
+    color: var(--text-secondary);
+  }
+
+  .song-item:hover {
+    border-color: var(--border-strong);
+  }
+}
+
+/* Tablet / compact split-screen */
+@media (min-width: 720px) {
+  .remote-app {
+    max-width: 680px;
+    padding: 18px 22px 28px;
+    gap: 14px;
+  }
+
+  .remote-workspace,
+  .remote-main-col {
+    gap: 14px;
+  }
+
+  .search-toolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .filter-pills {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .pill {
+    padding: 6px 10px;
+  }
+
+  .quick-add-btn {
+    width: auto;
+    height: 34px;
+    padding: 0 14px;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+  }
+}
+
+/* Laptop */
+@media (min-width: 900px) {
+  body.remote-body {
+    padding-bottom: 24px;
+  }
+
+  body.remote-body input {
+    font-size: 0.92rem;
+  }
+
+  .remote-app {
+    max-width: 1120px;
+    padding: 20px 24px 28px;
+    gap: 16px;
+  }
+
+  .remote-header {
+    padding: 2px 0 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand-row h1 {
+    font-size: 1.12rem;
+  }
+
+  .auth-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    padding: 14px 18px;
+    gap: 12px;
+  }
+
+  .auth-signin-btn {
+    width: auto;
+    flex-shrink: 0;
+    padding: 0 18px;
+    height: 38px;
+  }
+
+  .remote-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(340px, 0.88fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .remote-main-col {
+    gap: 16px;
+  }
+
+  .search-card {
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .results-list {
+    max-height: clamp(220px, 38vh, 360px);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
+
+  .now-card {
+    padding: 18px;
+    gap: 14px;
+  }
+
+  .now-thumb {
+    width: 76px;
+    height: 44px;
+  }
+
+  .now-title {
+    font-size: 1rem;
+  }
+
+  .transport-btn {
+    height: 44px;
+  }
+
+  .key-deck {
+    padding: 14px;
+  }
+
+  .key-controls {
+    grid-template-columns: 52px 1fr 52px auto;
+    gap: 10px;
+  }
+
+  .queue-card {
+    padding: 16px;
+    gap: 12px;
+    position: sticky;
+    top: 20px;
+    min-height: min(426px, calc(100vh - 110px));
+    max-height: calc(100vh - 110px);
+  }
+
+  #queue-panel:not(.hidden),
+  #history-panel:not(.hidden) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 2px 2px 4px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
+
+  .queue-list {
+    flex: 1;
+    gap: 8px;
+  }
+
+  .queue-list .empty-state {
+    margin: auto 0;
+  }
+
+  .song-thumb {
+    width: 80px;
+    height: 46px;
+  }
+
+  .modal-card {
+    max-width: 360px;
+    padding: 24px;
+  }
+
+  .results-list::-webkit-scrollbar,
+  #queue-panel::-webkit-scrollbar,
+  #history-panel::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .results-list::-webkit-scrollbar-track,
+  #queue-panel::-webkit-scrollbar-track,
+  #history-panel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .results-list::-webkit-scrollbar-thumb,
+  #queue-panel::-webkit-scrollbar-thumb,
+  #history-panel::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+  }
+
+  .results-list::-webkit-scrollbar-thumb:hover,
+  #queue-panel::-webkit-scrollbar-thumb:hover,
+  #history-panel::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.24);
+  }
+}
+
+/* Wide laptop / desktop */
+@media (min-width: 1280px) {
+  .remote-app {
+    max-width: 1180px;
+    padding: 24px 32px 32px;
+  }
+
+  .remote-workspace {
+    grid-template-columns: minmax(0, 1.15fr) minmax(380px, 0.85fr);
+    gap: 20px;
+  }
+
+  .remote-main-col {
+    gap: 18px;
+  }
+
+  .song-thumb {
+    width: 86px;
+    height: 48px;
+  }
+
+  .queue-card {
+    top: 24px;
+    min-height: min(432px, calc(100vh - 118px));
+    max-height: calc(100vh - 118px);
+  }
+}
+
