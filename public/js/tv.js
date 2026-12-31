@@ -145,6 +145,8 @@ let ytPlayer = null;
 let ytReady = false;
 let ytReadyResolvers = [];
 let loadedQueueId = null;
+let endedQueueId = null;
+let advancingQueueId = null;
 let lastSeekSeq = 0;
 let lastPitch = 0;
 let lastYtVolume = null;
@@ -284,10 +286,35 @@ function createYtPlayer() {
             clearTimeout(clockSyncFollowupTimer);
             clockSyncFollowupTimer = null;
           }
-          advanceRoomSong(roomId, roomData.currentSong.queueId, {
+          const finishedQueueId = roomData.currentSong.queueId;
+          endedQueueId = finishedQueueId;
+          lastYtPlaying = false;
+          if (queuedSongs.length === 0) {
+            ytPlayer?.stopVideo?.();
+          }
+          if (advancingQueueId === finishedQueueId) {
+            updateUpNextBanner();
+            return;
+          }
+          advancingQueueId = finishedQueueId;
+          advanceRoomSong(roomId, finishedQueueId, {
             roomSnapshot: roomData,
             nextItem: queuedSongs[0] || null,
-          }).catch(() => {});
+          })
+            .catch(() => {
+              setTimeout(() => {
+                if (roomData?.currentSong?.queueId !== finishedQueueId) return;
+                advanceRoomSong(roomId, finishedQueueId, {
+                  roomSnapshot: roomData,
+                  nextItem: queuedSongs[0] || null,
+                }).catch(() => {});
+              }, 1500);
+            })
+            .finally(() => {
+              if (advancingQueueId === finishedQueueId) {
+                advancingQueueId = null;
+              }
+            });
         } else if (event.data === window.YT.PlayerState.PLAYING) {
           if (clockSyncPlayTimer) clearTimeout(clockSyncPlayTimer);
           if (clockSyncFollowupTimer) clearTimeout(clockSyncFollowupTimer);
@@ -1158,6 +1185,8 @@ function applyRoomState(state) {
   renderTvQueuePopover();
 
   if (!song) {
+    endedQueueId = null;
+    advancingQueueId = null;
     if (clockSyncPlayTimer) {
       clearTimeout(clockSyncPlayTimer);
       clockSyncPlayTimer = null;
@@ -1189,6 +1218,8 @@ function applyRoomState(state) {
 
   if (loadedQueueId !== song.queueId) {
     loadedQueueId = song.queueId;
+    endedQueueId = null;
+    advancingQueueId = null;
     errorSection.classList.add('hidden');
     ytPlayer.loadVideoById({ videoId: song.videoId, startSeconds: 0 });
     lastSeekSeq = Number(pb.seekSeq) || 0;
@@ -1197,6 +1228,8 @@ function applyRoomState(state) {
     showCenterToast(song.title.slice(0, 36), '', 1800);
   } else if (Number(pb.seekSeq) > lastSeekSeq) {
     lastSeekSeq = Number(pb.seekSeq);
+    endedQueueId = null;
+    advancingQueueId = null;
     ytPlayer.seekTo?.(Number(pb.seekTarget) || 0, true);
   }
 
@@ -1215,10 +1248,19 @@ function applyRoomState(state) {
 
   const wantsPlay = Boolean(pb.isPlaying);
   if (wantsPlay) {
+    if (endedQueueId === song.queueId) {
+      hudPlayDot.className = 'status-dot';
+      topHud.classList.remove('faded');
+      return;
+    }
     hudPlayDot.className = 'status-dot online';
     if (lastYtPlaying !== true) {
       const st = ytPlayer.getPlayerState?.();
-      if (st !== window.YT?.PlayerState?.PLAYING && st !== window.YT?.PlayerState?.BUFFERING) {
+      if (
+        st !== window.YT?.PlayerState?.PLAYING
+        && st !== window.YT?.PlayerState?.BUFFERING
+        && st !== window.YT?.PlayerState?.ENDED
+      ) {
         ytPlayer.playVideo?.();
       }
       lastYtPlaying = true;

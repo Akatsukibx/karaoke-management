@@ -120,6 +120,7 @@ let pendingListsRender = false;
 let remoteYtPlayer = null;
 let remoteYtReady = false;
 let remoteLoadedQueueId = null;
+let remoteEndedQueueId = null;
 let remoteAnchorQueueId = null;
 let remoteGotLiveTvPulse = false;
 let remoteNeedsPostLoadSnap = false;
@@ -279,7 +280,15 @@ function createRemoteYtPlayer() {
         if (st === 1 || st === 3) {
           remoteYtPlayer?.mute?.();
         }
+        if (st === 0) {
+          remoteEndedQueueId = remoteLoadedQueueId;
+          clearTapFallbackTimer();
+          btnRemoteTapPlay?.classList.add('hidden');
+          if (remoteVideoBadge) remoteVideoBadge.textContent = 'จบเพลงแล้ว';
+          return;
+        }
         if (st === 1) {
+          remoteEndedQueueId = null;
           btnRemoteTapPlay?.classList.add('hidden');
           clearTapFallbackTimer();
           syncRemoteVideo({ fromLivePulse: remoteGotLiveTvPulse });
@@ -324,6 +333,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
       remoteYtPlayer.stopVideo?.();
     }
     remoteLoadedQueueId = null;
+    remoteEndedQueueId = null;
     return;
   }
 
@@ -331,8 +341,12 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     btnToggleVideo.classList.remove('hidden');
     btnToggleVideo.textContent = remoteVideoVisible ? 'ซ่อนภาพ' : 'แสดงภาพ';
   }
+  const stNow = remoteYtReady && remoteYtPlayer ? remoteYtPlayer.getPlayerState?.() : undefined;
+  const endedNow = stNow === 0 || remoteEndedQueueId === song.queueId;
   if (remoteVideoBadge) {
-    if (!pb.isPlaying) {
+    if (endedNow) {
+      remoteVideoBadge.textContent = 'จบเพลงแล้ว';
+    } else if (!pb.isPlaying) {
       remoteVideoBadge.textContent = 'หยุดชั่วคราว';
     } else if (remoteGotLiveTvPulse) {
       remoteVideoBadge.textContent = 'ปิดเสียง · ซิงค์ทีวี';
@@ -369,10 +383,13 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
   const targetSec = getExpectedTvTimeSec();
   const curSeekSeq = Number(pb.seekSeq) || 0;
   const st = remoteYtPlayer.getPlayerState?.();
+  let isEnded = st === 0 || remoteEndedQueueId === song.queueId;
   let loadedNow = false;
 
   if (remoteLoadedQueueId !== song.queueId) {
     remoteLoadedQueueId = song.queueId;
+    remoteEndedQueueId = null;
+    isEnded = false;
     remoteLastSeekSeq = curSeekSeq;
     loadedNow = true;
     remoteVideoErrorEl?.classList.add('hidden');
@@ -384,13 +401,15 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     }
   } else if (curSeekSeq > remoteLastSeekSeq) {
     remoteLastSeekSeq = curSeekSeq;
+    remoteEndedQueueId = null;
+    isEnded = false;
     const seekToSec = Math.max(0, Math.min(7200, Number(pb.seekTarget) || 0));
     remoteSyncAnchorSec = seekToSec;
     remoteSyncAnchorLocalMs = Date.now();
     remoteNeedsPostLoadSnap = true;
     remoteLastActualSeekAt = Date.now();
     remoteYtPlayer.seekTo?.(Math.max(0, seekToSec + remoteOffsetSec), true);
-  } else if (st === 1 || st === 2 || forceSeek) {
+  } else if (!isEnded && (st === 1 || st === 2 || forceSeek)) {
     const playerCur = Number(remoteYtPlayer.getCurrentTime?.() || 0);
     const drift = Math.abs(playerCur - targetSec);
     let threshold = 0.5;
@@ -409,7 +428,11 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
     }
   }
 
-  if (pb.isPlaying) {
+  if (remoteVideoBadge && isEnded) {
+    remoteVideoBadge.textContent = 'จบเพลงแล้ว';
+  }
+
+  if (pb.isPlaying && !isEnded) {
     if (!loadedNow && st !== 1 && st !== 3) {
       remoteYtPlayer.playVideo?.();
     }
@@ -418,6 +441,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
         remoteTapFallbackTimer = null;
         if (!remoteVideoVisible || !roomData?.playback?.isPlaying || !remoteYtReady || !remoteYtPlayer) return;
         const curState = remoteYtPlayer.getPlayerState?.();
+        if (remoteEndedQueueId === roomData?.currentSong?.queueId || curState === 0) return;
         if (curState !== 1 && curState !== 3 && remoteVideoErrorEl?.classList.contains('hidden')) {
           btnRemoteTapPlay?.classList.remove('hidden');
         }
@@ -426,7 +450,7 @@ function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
   } else {
     clearTapFallbackTimer();
     btnRemoteTapPlay?.classList.add('hidden');
-    if (st === 1 || st === 3) {
+    if (!pb.isPlaying && (st === 1 || st === 3)) {
       remoteYtPlayer.pauseVideo?.();
     }
   }
@@ -1419,6 +1443,7 @@ btnRemoteTapPlay?.addEventListener('click', () => {
   btnRemoteTapPlay.classList.add('hidden');
   clearTapFallbackTimer();
   if (!remoteYtReady || !remoteYtPlayer) return;
+  if (remoteEndedQueueId && remoteEndedQueueId === roomData?.currentSong?.queueId) return;
   remoteYtPlayer.mute?.();
   remoteYtPlayer.seekTo?.(getExpectedTvTimeSec(), true);
   remoteYtPlayer.playVideo?.();
