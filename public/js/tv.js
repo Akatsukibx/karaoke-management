@@ -48,6 +48,7 @@ const btnToggleQr = document.getElementById('btn-toggle-qr');
 const btnFullscreen = document.getElementById('btn-fullscreen');
 
 const keyPopover = document.getElementById('tv-key-popover');
+const popoverKeySection = document.getElementById('popover-key-section');
 const btnTvKeyReset = document.getElementById('btn-tv-key-reset');
 const btnTvKeyDown = document.getElementById('btn-tv-key-down');
 const btnTvKeyUp = document.getElementById('btn-tv-key-up');
@@ -203,6 +204,7 @@ window.addEventListener('message', (event) => {
 
 pingExtension();
 setTimeout(pingExtension, 500);
+renderKeyControls(0, isBridgeEffective());
 
 function waitForYtReady() {
   if (ytReady && ytPlayer) return Promise.resolve(ytPlayer);
@@ -298,6 +300,7 @@ function setPopoverOpen(next) {
   if (popoverOpen) {
     topHud.classList.remove('faded');
     if (hudFadeTimer) clearTimeout(hudFadeTimer);
+    renderKeyControls(clampPitch(roomData?.playback?.pitchSemitones), isBridgeEffective());
   } else {
     wakeHud();
   }
@@ -318,10 +321,13 @@ function closeExtModal() {
 function renderKeyControls(pitch, effectiveBridgeActive) {
   const extActive = isExtensionModeActive();
   const shareActive = isTabShareActive();
+  const pitchConnected = extActive || shareActive;
+
+  popoverKeySection?.classList.toggle('hidden', !pitchConnected);
 
   keyBadgeText.textContent = `คีย์ ${formatKey(pitch)}`;
   btnKeyMenu.classList.toggle('shifted', pitch !== 0);
-  keyLiveDot.className = effectiveBridgeActive ? 'status-dot online' : 'status-dot';
+  keyLiveDot.className = pitchConnected ? 'status-dot online' : 'status-dot';
 
   tvKeyReadout.textContent = formatKey(pitch);
   tvKeyReadout.classList.toggle('shifted', pitch !== 0);
@@ -333,7 +339,7 @@ function renderKeyControls(pitch, effectiveBridgeActive) {
     btn.classList.toggle('active', Number(btn.dataset.pitch) === pitch);
   }
 
-  popoverBridgeDot.className = effectiveBridgeActive ? 'status-dot online' : 'status-dot';
+  popoverBridgeDot.className = pitchConnected ? 'status-dot online' : 'status-dot';
   if (extActive) {
     popoverBridgeStatus.textContent = 'เชื่อมเสียงแล้ว · Extension';
   } else if (shareActive) {

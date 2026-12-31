@@ -87,12 +87,53 @@ function normalizeYtSearchItem(video) {
   };
 }
 
+export function parseYoutubeSuggestions(rawText, limit = 6) {
+  const safeLimit = Math.max(1, Math.min(10, Number(limit) || 6));
+  const text = String(rawText || '').trim();
+  if (!text) return [];
+
+  let payload = text;
+  if (!payload.startsWith('[')) {
+    const start = payload.indexOf('(');
+    const end = payload.lastIndexOf(')');
+    if (start !== -1 && end > start) {
+      payload = payload.slice(start + 1, end);
+    }
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(payload);
+  } catch {
+    return [];
+  }
+
+  const list = Array.isArray(parsed?.[1]) ? parsed[1] : [];
+  const seen = new Set();
+  const items = [];
+  for (const entry of list) {
+    const raw = Array.isArray(entry) ? entry[0] : entry;
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, 120);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(clean);
+    if (items.length >= safeLimit) break;
+  }
+  return items;
+}
+
 export function createYoutubeSearcher({
   ytSearchFn = yts,
+  suggestFetchFn = fetch,
   cacheTtlMs = 5 * 60 * 1000,
   maxCacheEntries = 100,
 } = {}) {
   const cache = new Map();
+  const suggestCache = new Map();
+  const maxSuggestEntries = 200;
 
   return {
     async search(rawQuery, { filterMode = 'karaoke', pitch = 0, limit = 12 } = {}) {
@@ -120,6 +161,45 @@ export function createYoutubeSearcher({
       }
 
       return result;
+    },
+
+    async suggest(rawQuery, { limit = 5 } = {}) {
+      const trimmed = String(rawQuery || '').trim();
+      if (!trimmed) return { query: '', items: [] };
+
+      const safeLimit = Math.max(1, Math.min(10, Number(limit) || 5));
+      const cacheKey = `${trimmed.toLowerCase()}|${safeLimit}`;
+      const now = Date.now();
+      const cached = suggestCache.get(cacheKey);
+      if (cached && now - cached.createdAt < cacheTtlMs) {
+        return cached.result;
+      }
+
+      const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=th&gl=TH&ie=utf-8&oe=utf-8&q=${encodeURIComponent(trimmed)}`;
+      try {
+        const res = await suggestFetchFn(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0',
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!res || !res.ok) {
+          return { query: trimmed, items: [] };
+        }
+        const items = parseYoutubeSuggestions(await res.text(), safeLimit);
+        const result = { query: trimmed, items };
+
+        if (suggestCache.has(cacheKey)) suggestCache.delete(cacheKey);
+        suggestCache.set(cacheKey, { createdAt: now, result });
+        if (suggestCache.size > maxSuggestEntries) {
+          const oldestKey = suggestCache.keys().next().value;
+          suggestCache.delete(oldestKey);
+        }
+        return result;
+      } catch {
+        return { query: trimmed, items: [] };
+      }
     },
   };
 }

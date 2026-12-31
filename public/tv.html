@@ -102,25 +102,27 @@
 
   <!-- In-page Key Dropdown Popover -->
   <div id="tv-key-popover" class="tv-key-popover hidden" role="dialog" aria-label="ปรับคีย์เพลง">
-    <div class="popover-head">
-      <span>คีย์เพลง</span>
-      <button id="btn-tv-key-reset" class="popover-reset" type="button">รีเซ็ต</button>
+    <div id="popover-key-section" class="popover-key-section hidden">
+      <div class="popover-head">
+        <span>คีย์เพลง</span>
+        <button id="btn-tv-key-reset" class="popover-reset" type="button">รีเซ็ต</button>
+      </div>
+      <div class="popover-stepper">
+        <button id="btn-tv-key-down" class="popover-step-btn" type="button" aria-label="ลดคีย์">−</button>
+        <div id="tv-key-readout" class="popover-readout">0</div>
+        <button id="btn-tv-key-up" class="popover-step-btn" type="button" aria-label="เพิ่มคีย์">+</button>
+      </div>
+      <div class="key-preset-grid" id="key-preset-grid">
+        <button class="key-preset-btn" type="button" data-pitch="-4">-4</button>
+        <button class="key-preset-btn" type="button" data-pitch="-2">-2</button>
+        <button class="key-preset-btn" type="button" data-pitch="-1">-1</button>
+        <button class="key-preset-btn active" type="button" data-pitch="0">0</button>
+        <button class="key-preset-btn" type="button" data-pitch="1">+1</button>
+        <button class="key-preset-btn" type="button" data-pitch="2">+2</button>
+        <button class="key-preset-btn" type="button" data-pitch="4">+4</button>
+      </div>
+      <div class="popover-divider"></div>
     </div>
-    <div class="popover-stepper">
-      <button id="btn-tv-key-down" class="popover-step-btn" type="button" aria-label="ลดคีย์">−</button>
-      <div id="tv-key-readout" class="popover-readout">0</div>
-      <button id="btn-tv-key-up" class="popover-step-btn" type="button" aria-label="เพิ่มคีย์">+</button>
-    </div>
-    <div class="key-preset-grid" id="key-preset-grid">
-      <button class="key-preset-btn" type="button" data-pitch="-4">-4</button>
-      <button class="key-preset-btn" type="button" data-pitch="-2">-2</button>
-      <button class="key-preset-btn" type="button" data-pitch="-1">-1</button>
-      <button class="key-preset-btn active" type="button" data-pitch="0">0</button>
-      <button class="key-preset-btn" type="button" data-pitch="1">+1</button>
-      <button class="key-preset-btn" type="button" data-pitch="2">+2</button>
-      <button class="key-preset-btn" type="button" data-pitch="4">+4</button>
-    </div>
-    <div class="popover-divider"></div>
     <div class="popover-mode-block">
       <div class="popover-mode-head">
         <span>เปลี่ยนคีย์สด</span>

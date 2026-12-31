@@ -19,6 +19,7 @@ const SVG_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="current
 const SVG_VOL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 const SVG_MUTE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 const SVG_SEARCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+const SVG_SEARCH_SM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -33,6 +34,7 @@ const authFallback = document.getElementById('auth-fallback');
 const searchForm = document.getElementById('search-form');
 const searchInput = document.getElementById('search-input');
 const btnSearch = document.getElementById('btn-search');
+const suggestList = document.getElementById('suggest-list');
 const btnQuickAdd = document.getElementById('btn-quick-add');
 const filterPills = [...document.querySelectorAll('.pill')];
 const resultsContainer = document.getElementById('results-container');
@@ -93,6 +95,13 @@ let roomUnsub = null;
 let queueUnsub = null;
 let toastTimer = null;
 let lastShareUrl = '';
+let suggestTimer = null;
+let liveSearchTimer = null;
+let suggestAbort = null;
+let searchAbort = null;
+let suggestSeq = 0;
+let searchSeq = 0;
+let lastSearchedKey = '';
 
 playPauseIcon.innerHTML = SVG_PLAY;
 btnMute.innerHTML = SVG_VOL;
@@ -130,7 +139,61 @@ document.addEventListener('touchmove', (e) => {
 }, { passive: false });
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
+function clearSuggestions() {
+  if (suggestTimer) {
+    clearTimeout(suggestTimer);
+    suggestTimer = null;
+  }
+  suggestAbort?.abort();
+  suggestAbort = null;
+  suggestSeq++;
+  if (suggestList) {
+    suggestList.innerHTML = '';
+    suggestList.classList.add('hidden');
+  }
+}
+
+function renderSuggestions(items) {
+  if (!suggestList) return;
+  suggestList.innerHTML = '';
+  if (!items || items.length === 0) {
+    suggestList.classList.add('hidden');
+    return;
+  }
+  for (const text of items.slice(0, 5)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'suggest-item';
+    btn.setAttribute('role', 'option');
+    btn.innerHTML = SVG_SEARCH_SM;
+    const span = document.createElement('span');
+    span.textContent = text;
+    btn.appendChild(span);
+    btn.addEventListener('click', () => {
+      searchInput.value = text;
+      if (liveSearchTimer) {
+        clearTimeout(liveSearchTimer);
+        liveSearchTimer = null;
+      }
+      clearSuggestions();
+      searchInput.blur();
+      runSearch(text);
+    });
+    suggestList.appendChild(btn);
+  }
+  suggestList.classList.remove('hidden');
+}
+
 function clearSearchResults({ clearInput = false } = {}) {
+  clearSuggestions();
+  if (liveSearchTimer) {
+    clearTimeout(liveSearchTimer);
+    liveSearchTimer = null;
+  }
+  searchAbort?.abort();
+  searchAbort = null;
+  searchSeq++;
+  lastSearchedKey = '';
   resultsContainer.innerHTML = '';
   resultsContainer.classList.add('hidden');
   if (clearInput) {
@@ -424,31 +487,104 @@ function renderLists() {
   }
 }
 
-async function runSearch(overrideQuery = null, overrideMode = null, pitch = 0) {
+async function runSearch(overrideQuery = null, overrideMode = null, pitch = 0, { live = false } = {}) {
   const q = (overrideQuery ?? searchInput.value).trim();
   if (!q) {
-    searchInput.focus();
+    if (!live) searchInput.focus();
     return;
   }
-  btnSearch.disabled = true;
-  btnSearch.textContent = '...';
+  if (live && !currentUser) return;
+
+  const mode = overrideMode || filterMode;
+  const reqKey = `${q}|${mode}|${pitch}`;
+  if (live && reqKey === lastSearchedKey) return;
+
+  searchAbort?.abort();
+  const controller = new AbortController();
+  searchAbort = controller;
+  const mySeq = ++searchSeq;
+
+  if (!live) {
+    clearSuggestions();
+    btnSearch.disabled = true;
+    btnSearch.textContent = '...';
+  }
   try {
-    const user = await ensureAuth();
-    if (!user) return;
-    const mode = overrideMode || filterMode;
-    const res = await authFetch(`/api/search?q=${encodeURIComponent(q)}&mode=${encodeURIComponent(mode)}&pitch=${encodeURIComponent(pitch)}`);
+    const user = live ? currentUser : await ensureAuth();
+    if (!user || mySeq !== searchSeq) return;
+    const res = await authFetch(
+      `/api/search?q=${encodeURIComponent(q)}&mode=${encodeURIComponent(mode)}&pitch=${encodeURIComponent(pitch)}`,
+      { signal: controller.signal },
+    );
     const data = await res.json();
+    if (mySeq !== searchSeq) return;
+    if (live && searchInput.value.trim() !== q) return;
     if (!res.ok) throw new Error(data.message || 'ค้นหาไม่สำเร็จ');
+    lastSearchedKey = reqKey;
     renderSearchResults(data.items);
   } catch (err) {
-    showToast(err.message || 'ค้นหาไม่สำเร็จ', 'error');
+    if (err?.name === 'AbortError' || mySeq !== searchSeq) return;
+    if (!live) showToast(err.message || 'ค้นหาไม่สำเร็จ', 'error');
   } finally {
-    btnSearch.disabled = false;
-    btnSearch.innerHTML = SVG_SEARCH;
+    if (!live && mySeq === searchSeq) {
+      btnSearch.disabled = false;
+      btnSearch.innerHTML = SVG_SEARCH;
+    }
+    if (searchAbort === controller) {
+      searchAbort = null;
+    }
+  }
+}
+
+function scheduleTypeahead() {
+  const q = searchInput.value.trim();
+  if (!q) {
+    clearSearchResults();
+    return;
+  }
+  if (suggestTimer) {
+    clearTimeout(suggestTimer);
+    suggestTimer = null;
+  }
+  if (liveSearchTimer) {
+    clearTimeout(liveSearchTimer);
+    liveSearchTimer = null;
+  }
+  if (!currentUser) return;
+
+  suggestTimer = setTimeout(async () => {
+    suggestAbort?.abort();
+    const controller = new AbortController();
+    suggestAbort = controller;
+    const mySeq = ++suggestSeq;
+    try {
+      const res = await authFetch(`/api/suggest?q=${encodeURIComponent(q)}`, { signal: controller.signal });
+      if (!res.ok || mySeq !== suggestSeq || searchInput.value.trim() !== q) return;
+      const data = await res.json();
+      if (mySeq !== suggestSeq || searchInput.value.trim() !== q) return;
+      renderSuggestions(data.items);
+    } catch {
+      // Ignore abort or suggestion network errors
+    } finally {
+      if (suggestAbort === controller) {
+        suggestAbort = null;
+      }
+    }
+  }, 160);
+
+  if (q.length >= 2) {
+    liveSearchTimer = setTimeout(() => {
+      runSearch(q, null, 0, { live: true });
+    }, 420);
   }
 }
 
 async function runQuickAdd() {
+  if (liveSearchTimer) {
+    clearTimeout(liveSearchTimer);
+    liveSearchTimer = null;
+  }
+  clearSuggestions();
   const q = searchInput.value.trim();
   if (!q) {
     showToast('พิมพ์ชื่อเพลงก่อน', 'error');
@@ -524,10 +660,17 @@ async function connectRoom(user) {
 }
 
 btnGoogleSignin.addEventListener('click', () => signInWithGoogle(authFallback).catch(() => {}));
-searchForm.addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
-searchInput.addEventListener('input', () => {
-  if (!searchInput.value.trim()) clearSearchResults();
+searchForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (liveSearchTimer) {
+    clearTimeout(liveSearchTimer);
+    liveSearchTimer = null;
+  }
+  clearSuggestions();
+  searchInput.blur();
+  runSearch();
 });
+searchInput.addEventListener('input', scheduleTypeahead);
 searchInput.addEventListener('search', () => {
   if (!searchInput.value.trim()) clearSearchResults();
 });
@@ -538,6 +681,8 @@ filterPills.forEach((pill) => {
     filterPills.forEach((p) => p.classList.remove('active'));
     pill.classList.add('active');
     filterMode = pill.dataset.mode || 'karaoke';
+    lastSearchedKey = '';
+    clearSuggestions();
     if (searchInput.value.trim()) runSearch();
     else clearSearchResults();
   });

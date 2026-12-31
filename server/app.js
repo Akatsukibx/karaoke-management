@@ -85,6 +85,19 @@ export function createKaraokeServer({ config, searcher, verifyTokenFn = null }) 
     }
   });
 
+  app.get('/api/suggest', authMiddleware, async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (!q || typeof searcher.suggest !== 'function') {
+      return res.json({ query: q, items: [] });
+    }
+    try {
+      const result = await searcher.suggest(q, { limit: 5 });
+      return res.json(result);
+    } catch {
+      return res.json({ query: q, items: [] });
+    }
+  });
+
   app.post('/api/quick-pick', authMiddleware, async (req, res) => {
     const rawQuery = String(req.body?.query || '').trim();
     const filterMode = String(req.body?.filterMode || 'karaoke');

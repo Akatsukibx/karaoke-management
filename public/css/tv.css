@@ -306,6 +306,12 @@ body.tv-body {
   gap: 14px;
 }
 
+.popover-key-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .popover-head {
   display: flex;
   align-items: center;

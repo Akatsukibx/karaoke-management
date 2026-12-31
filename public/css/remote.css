@@ -136,6 +136,51 @@ body.remote-body a {
   flex-shrink: 0;
 }
 
+.suggest-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.suggest-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.suggest-item:last-child {
+  border-bottom: none;
+}
+
+.suggest-item:hover,
+.suggest-item:active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.suggest-item svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.suggest-item span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .filter-pills {
   display: flex;
   gap: 6px;

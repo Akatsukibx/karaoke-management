@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildSearchQuery,
   pickBestKaraokeResult,
+  parseYoutubeSuggestions,
   createYoutubeSearcher,
 } from '../server/youtube-search.js';
 
@@ -55,4 +56,51 @@ test('createYoutubeSearcher uses yt-search and preserves Thai UTF-8', async () =
   assert.equal(seenQuery, 'โต๊ะริม คาราโอเกะ');
   assert.equal(res.items.length, 1);
   assert.equal(res.items[0].videoId, 'abc123XYZ01');
+});
+
+test('parseYoutubeSuggestions parses JSON, JSONP, deduplicates, and preserves Thai', () => {
+  const jsonText = JSON.stringify(['ซ่อน', ['ซ่อนกลิ่น', 'ซ่อนกลิ่น คาราโอเกะ', 'ซ่อนกลิ่น', '  ซ่อนไม่หา  ']]);
+  assert.deepEqual(parseYoutubeSuggestions(jsonText, 5), [
+    'ซ่อนกลิ่น',
+    'ซ่อนกลิ่น คาราโอเกะ',
+    'ซ่อนไม่หา',
+  ]);
+
+  const jsonpText = 'window.google.ac.h(["โต๊ะ",[["โต๊ะริม",0],["โต๊ะริม คาราโอเกะ",0],["โต๊ะริม",0]]])';
+  assert.deepEqual(parseYoutubeSuggestions(jsonpText, 5), [
+    'โต๊ะริม',
+    'โต๊ะริม คาราโอเกะ',
+  ]);
+
+  assert.deepEqual(parseYoutubeSuggestions('invalid{json', 5), []);
+});
+
+test('createYoutubeSearcher.suggest caches results and returns empty list on error', async () => {
+  let calls = 0;
+  let seenUrl = '';
+  const searcher = createYoutubeSearcher({
+    cacheTtlMs: 60000,
+    suggestFetchFn: async (url) => {
+      calls++;
+      seenUrl = url;
+      return {
+        ok: true,
+        text: async () => JSON.stringify(['โต๊ะ', ['โต๊ะริม', 'โต๊ะริม คาราโอเกะ']]),
+      };
+    },
+  });
+
+  const first = await searcher.suggest('โต๊ะ', { limit: 5 });
+  const second = await searcher.suggest('โต๊ะ', { limit: 5 });
+  assert.equal(calls, 1);
+  assert.match(seenUrl, /q=%E0%B9%82%E0%B8%95%E0%B9%8A%E0%B8%B0/);
+  assert.deepEqual(first.items, ['โต๊ะริม', 'โต๊ะริม คาราโอเกะ']);
+  assert.deepEqual(second, first);
+
+  const failing = createYoutubeSearcher({
+    suggestFetchFn: async () => {
+      throw new Error('network down');
+    },
+  });
+  assert.deepEqual(await failing.suggest('ซ่อน', { limit: 5 }), { query: 'ซ่อน', items: [] });
 });

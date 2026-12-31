@@ -14,6 +14,12 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, 
         ],
       };
     },
+    async suggest(query) {
+      return {
+        query,
+        items: [`${query} คาราโอเกะ`, `${query} ต้นฉบับ`],
+      };
+    },
   };
 
   const verifyTokenFn = async (token) => {
@@ -59,6 +65,7 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, 
     assert.equal((await fetch(`${baseUrl}/api/search?q=test`, {
       headers: { Authorization: 'Bearer bad-token' },
     })).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/suggest?q=test`)).status, 401);
 
     // Valid token -> 200
     const searchRes = await fetch(`${baseUrl}/api/search?q=${encodeURIComponent('ซ่อนกลิ่น')}&mode=key&pitch=-2`, {
@@ -66,6 +73,11 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, 
     }).then((r) => r.json());
     assert.equal(searchRes.items.length, 2);
     assert.match(searchRes.query, /key:-2/);
+
+    const suggestRes = await fetch(`${baseUrl}/api/suggest?q=${encodeURIComponent('ซ่อน')}`, {
+      headers: { Authorization: 'Bearer valid-id-token' },
+    }).then((r) => r.json());
+    assert.deepEqual(suggestRes.items, ['ซ่อน คาราโอเกะ', 'ซ่อน ต้นฉบับ']);
 
     const pickRes = await fetch(`${baseUrl}/api/quick-pick`, {
       method: 'POST',
