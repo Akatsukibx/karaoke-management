@@ -136,8 +136,6 @@ service cloud.firestore {
       return (
         !('syncTimeSec' in request.resource.data.playback)
         && !('syncAt' in request.resource.data.playback)
-        && !('syncTimeSec' in resource.data.playback)
-        && !('syncAt' in resource.data.playback)
       ) || (
         'syncTimeSec' in request.resource.data.playback
         && 'syncAt' in request.resource.data.playback
@@ -199,11 +197,6 @@ service cloud.firestore {
       return exists(roomPath)
         && request.auth.uid in get(roomPath).data.memberIds
         && !(request.auth.uid in get(roomPath).data.bannedIds);
-    }
-
-    function isRoomOwner(roomId) {
-      let roomPath = /databases/$(database)/documents/rooms/$(roomId);
-      return exists(roomPath) && get(roomPath).data.ownerId == request.auth.uid;
     }
 
     match /rooms/{roomId} {
