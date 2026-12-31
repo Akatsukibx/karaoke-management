@@ -7,6 +7,18 @@ body.tv-body {
   user-select: none;
 }
 
+.tv-type-catcher {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
 .tv-stage {
   position: fixed;
   inset: 0;

@@ -95,6 +95,7 @@ const qrCorner = document.getElementById('tv-qr-corner');
 const cornerQrImg = document.getElementById('corner-qr-img');
 const cornerRoomCode = document.getElementById('corner-room-code');
 const centerToast = document.getElementById('tv-center-toast');
+const tvTypeCatcher = document.getElementById('tv-type-catcher');
 
 const isMobileClient = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 const supportsTabAudioCapture = Boolean(navigator.mediaDevices?.getDisplayMedia)
@@ -232,6 +233,7 @@ window.addEventListener('message', (event) => {
 pingExtension();
 setTimeout(pingExtension, 500);
 renderKeyControls(0, isBridgeEffective());
+armTvKeyboardSearch();
 
 function waitForYtReady() {
   if (ytReady && ytPlayer) return Promise.resolve(ytPlayer);
@@ -544,7 +546,40 @@ function scheduleTvTypeahead() {
   }
 }
 
-function setSearchPopoverOpen(next) {
+function armTvKeyboardSearch() {
+  if (isMobileClient || !tvTypeCatcher) return;
+  if (!unlockOverlay.classList.contains('hidden')) return;
+  if (!extModal.classList.contains('hidden')) return;
+  if (popoverOpen || searchPopoverOpen) return;
+  try {
+    tvTypeCatcher.focus({ preventScroll: true });
+  } catch {
+    tvTypeCatcher.focus();
+  }
+}
+
+function flushTypeCatcher() {
+  if (!tvTypeCatcher || !tvSearchInput) return;
+  const typed = tvTypeCatcher.value;
+  tvTypeCatcher.value = '';
+  if (!typed || !typed.trim()) return;
+  if (!unlockOverlay.classList.contains('hidden') || !extModal.classList.contains('hidden')) return;
+  if (!searchPopoverOpen) {
+    setSearchPopoverOpen(true, { deferFocus: false });
+  } else {
+    tvSearchInput.focus();
+  }
+  const nextVal = tvSearchInput.value + typed;
+  tvSearchInput.value = nextVal;
+  try {
+    tvSearchInput.setSelectionRange(nextVal.length, nextVal.length);
+  } catch {
+    // Ignore unsupported setSelectionRange
+  }
+  scheduleTvTypeahead();
+}
+
+function setSearchPopoverOpen(next, { deferFocus = true } = {}) {
   searchPopoverOpen = Boolean(next);
   tvSearchPopover?.classList.toggle('hidden', !searchPopoverOpen);
   btnTvSearch?.setAttribute('aria-expanded', String(searchPopoverOpen));
@@ -552,19 +587,16 @@ function setSearchPopoverOpen(next) {
     if (popoverOpen) setPopoverOpen(false);
     topHud.classList.remove('faded');
     if (hudFadeTimer) clearTimeout(hudFadeTimer);
-    setTimeout(() => tvSearchInput?.focus(), 20);
+    if (deferFocus) {
+      setTimeout(() => tvSearchInput?.focus(), 20);
+    } else {
+      tvSearchInput?.focus();
+    }
   } else {
-    if (tvSuggestTimer) {
-      clearTimeout(tvSuggestTimer);
-      tvSuggestTimer = null;
-    }
-    if (tvLiveSearchTimer) {
-      clearTimeout(tvLiveSearchTimer);
-      tvLiveSearchTimer = null;
-    }
-    tvSuggestAbort?.abort();
-    tvSearchAbort?.abort();
+    clearTvSearch({ clearInput: true });
+    tvSearchInput?.blur();
     wakeHud();
+    armTvKeyboardSearch();
   }
 }
 
@@ -620,6 +652,7 @@ function setPopoverOpen(next) {
     renderKeyControls(clampPitch(roomData?.playback?.pitchSemitones), isBridgeEffective());
   } else {
     wakeHud();
+    armTvKeyboardSearch();
   }
   if (roomData) {
     const pb = roomData.playback || {};
@@ -633,6 +666,7 @@ function openExtModal() {
 
 function closeExtModal() {
   extModal.classList.add('hidden');
+  armTvKeyboardSearch();
 }
 
 function renderKeyControls(pitch, effectiveBridgeActive) {
@@ -1062,6 +1096,7 @@ async function handleStartOrUnlock(fallbackEl) {
     unlocked = true;
     unlockedAt = Date.now();
     unlockOverlay.classList.add('hidden');
+    armTvKeyboardSearch();
     btnIdleStart.classList.add('hidden');
     await attachRoom(roomId);
     await waitForYtReady();
@@ -1168,12 +1203,24 @@ for (const btn of presetButtons) {
   btn.addEventListener('click', () => setPitchFromTv(Number(btn.dataset.pitch)));
 }
 
+tvTypeCatcher?.addEventListener('input', (e) => {
+  if (!e.isComposing) flushTypeCatcher();
+});
+tvTypeCatcher?.addEventListener('compositionend', flushTypeCatcher);
+window.addEventListener('focus', armTvKeyboardSearch);
+
 document.addEventListener('click', (e) => {
   if (popoverOpen && !keyPopover.contains(e.target) && !btnKeyMenu.contains(e.target)) {
     setPopoverOpen(false);
   }
   if (searchPopoverOpen && tvSearchPopover && !tvSearchPopover.contains(e.target) && !btnTvSearch?.contains(e.target)) {
     setSearchPopoverOpen(false);
+  }
+  if (
+    !e.target.closest('a, button, input, textarea, select, .tv-code-chip, [role="dialog"]')
+    && !window.getSelection()?.toString()
+  ) {
+    armTvKeyboardSearch();
   }
 });
 
@@ -1194,6 +1241,7 @@ btnToggleQr.addEventListener('click', () => {
     applyRoomState(roomData);
     updateRoomPlayback(roomId, { showQr: nextShow }, prev).catch(() => {});
   }
+  armTvKeyboardSearch();
 });
 
 btnFullscreen.addEventListener('click', () => {
@@ -1202,6 +1250,7 @@ btnFullscreen.addEventListener('click', () => {
   } else {
     document.exitFullscreen?.().catch(() => {});
   }
+  armTvKeyboardSearch();
 });
 
 window.addEventListener('mousemove', wakeHud);
@@ -1221,32 +1270,78 @@ window.addEventListener('keydown', (event) => {
     }
   }
   const tag = event.target?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) {
+  const isRealInput = event.target !== tvTypeCatcher
+    && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable);
+  if (isRealInput) return;
+
+  if (!extModal.classList.contains('hidden') || !unlockOverlay.classList.contains('hidden')) {
     return;
   }
-  if (!unlocked || !roomData || !isValidRoomId(roomId)) return;
-  const key = event.key.toLowerCase();
-  if (event.key === '/') {
+
+  if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (event.code === 'KeyF') {
+      event.preventDefault();
+      btnFullscreen.click();
+      return;
+    }
+    if (event.code === 'KeyQ') {
+      event.preventDefault();
+      btnToggleQr.click();
+      return;
+    }
+  }
+
+  if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
-    setSearchPopoverOpen(true);
-  } else if (key === 'f') btnFullscreen.click();
-  else if (key === 'q') btnToggleQr.click();
-  else if (event.code === 'Space') {
+    setSearchPopoverOpen(true, { deferFocus: false });
+    return;
+  }
+
+  if (event.code === 'Space' && !searchPopoverOpen) {
     event.preventDefault();
-    const prev = { ...(roomData.playback || {}) };
-    const nextPlay = !prev.isPlaying;
-    roomData.playback = { ...prev, isPlaying: nextPlay };
-    applyRoomState(roomData);
-    updateRoomPlayback(roomId, { isPlaying: nextPlay }, prev).catch(() => {});
-  } else if (event.key === 'ArrowRight') {
-    advanceRoomSong(roomId, null, {
-      roomSnapshot: roomData,
-      nextItem: queuedSongs[0] || null,
-    }).catch(() => {});
-  } else if (event.key === 'ArrowUp') {
-    setPitchFromTv((roomData.playback?.pitchSemitones || 0) + 1);
-  } else if (event.key === 'ArrowDown') {
-    setPitchFromTv((roomData.playback?.pitchSemitones || 0) - 1);
+    if (unlocked && roomData && isValidRoomId(roomId)) {
+      const prev = { ...(roomData.playback || {}) };
+      const nextPlay = !prev.isPlaying;
+      roomData.playback = { ...prev, isPlaying: nextPlay };
+      applyRoomState(roomData);
+      updateRoomPlayback(roomId, { isPlaying: nextPlay }, prev).catch(() => {});
+    }
+    return;
+  }
+
+  if (unlocked && roomData && isValidRoomId(roomId)) {
+    if (event.key === 'ArrowRight') {
+      advanceRoomSong(roomId, null, {
+        roomSnapshot: roomData,
+        nextItem: queuedSongs[0] || null,
+      }).catch(() => {});
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      setPitchFromTv((roomData.playback?.pitchSemitones || 0) + 1);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      setPitchFromTv((roomData.playback?.pitchSemitones || 0) - 1);
+      return;
+    }
+  }
+
+  // Fallback only when focus drifted to body/button: move focus to native type-catcher
+  // without preventDefault or manual append so the browser inserts the char once.
+  if (
+    event.target !== tvTypeCatcher
+    && !event.ctrlKey
+    && !event.metaKey
+    && !event.altKey
+    && tvTypeCatcher
+    && ((typeof event.key === 'string' && event.key.length === 1 && event.key !== ' ') || event.key === 'Process')
+  ) {
+    try {
+      tvTypeCatcher.focus({ preventScroll: true });
+    } catch {
+      tvTypeCatcher.focus();
+    }
   }
 });
 

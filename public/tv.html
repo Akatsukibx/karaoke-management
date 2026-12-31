@@ -77,7 +77,7 @@
       <div class="tv-now-title" id="hud-title">รอเลือกเพลง</div>
     </div>
     <div class="tv-hud-right">
-      <button id="btn-tv-search" class="tv-search-trigger" type="button" aria-expanded="false" aria-controls="tv-search-popover" title="เพิ่มเพลงคาราโอเกะ (/)">
+      <button id="btn-tv-search" class="tv-search-trigger" type="button" aria-expanded="false" aria-controls="tv-search-popover" title="เพิ่มเพลงคาราโอเกะ (พิมพ์ได้เลย)">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7"/>
           <path d="m20 20-3.5-3.5"/>
@@ -91,7 +91,7 @@
           <path d="m6 9 6 6 6-6"/>
         </svg>
       </button>
-      <button id="btn-toggle-qr" class="hud-icon-btn" type="button" title="ซ่อน/แสดง QR (Q)" aria-label="ซ่อนหรือแสดง QR">
+      <button id="btn-toggle-qr" class="hud-icon-btn" type="button" title="ซ่อน/แสดง QR (Alt+Q)" aria-label="ซ่อนหรือแสดง QR">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1"/>
           <rect x="14" y="3" width="7" height="7" rx="1"/>
@@ -99,7 +99,7 @@
           <path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h.01"/>
         </svg>
       </button>
-      <button id="btn-fullscreen" class="hud-icon-btn" type="button" title="เต็มจอ (F)" aria-label="เต็มจอ">
+      <button id="btn-fullscreen" class="hud-icon-btn" type="button" title="เต็มจอ (Alt+F)" aria-label="เต็มจอ">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>
         </svg>
@@ -254,6 +254,7 @@
     </div>
   </section>
 
+  <input id="tv-type-catcher" class="tv-type-catcher" type="text" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true">
   <script src="https://www.youtube.com/iframe_api"></script>
   <script type="module" src="/js/tv.js"></script>
 </body>
