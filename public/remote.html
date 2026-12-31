@@ -83,6 +83,21 @@
 
     <!-- Now Playing & Controls -->
     <section class="now-card panel">
+      <div id="remote-video-stage" class="remote-video-stage hidden">
+        <div class="remote-video-embed">
+          <div id="remote-yt-player"></div>
+        </div>
+        <div class="remote-video-overlay">
+          <span id="remote-video-badge" class="remote-video-badge">ปิดเสียง · ซิงค์ทีวี</span>
+          <div class="remote-video-actions">
+            <button id="btn-remote-resync" class="remote-video-btn" type="button" title="ซิงค์เวลาให้ตรงกับทีวี">ซิงค์</button>
+            <button id="btn-remote-fullscreen" class="remote-video-btn" type="button" title="ขยายเต็มจอ">เต็มจอ</button>
+          </div>
+        </div>
+        <button id="btn-remote-tap-play" class="remote-video-tap hidden" type="button">แตะเพื่อแสดงภาพ</button>
+        <div id="remote-video-error" class="remote-video-error hidden"></div>
+      </div>
+
       <div class="now-top">
         <img id="now-thumb" class="now-thumb hidden" alt="">
         <div class="now-info">
@@ -90,6 +105,7 @@
           <div id="now-title" class="now-title">ยังไม่มีเพลง</div>
           <div id="now-status" class="now-status"></div>
         </div>
+        <button id="btn-toggle-video" class="mini-btn now-video-toggle hidden" type="button">ซ่อนภาพ</button>
       </div>
 
       <div class="transport-row">
@@ -172,6 +188,7 @@
   </div>
 
   <div id="toast" class="toast-banner"></div>
+  <script src="https://www.youtube.com/iframe_api"></script>
   <script type="module" src="/js/remote.js"></script>
 </body>
 </html>

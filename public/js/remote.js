@@ -41,6 +41,14 @@ const btnQuickAdd = document.getElementById('btn-quick-add');
 const filterPills = [...document.querySelectorAll('.pill')];
 const resultsContainer = document.getElementById('results-container');
 
+const remoteVideoStage = document.getElementById('remote-video-stage');
+const remoteVideoBadge = document.getElementById('remote-video-badge');
+const btnRemoteResync = document.getElementById('btn-remote-resync');
+const btnRemoteFullscreen = document.getElementById('btn-remote-fullscreen');
+const btnRemoteTapPlay = document.getElementById('btn-remote-tap-play');
+const remoteVideoErrorEl = document.getElementById('remote-video-error');
+const btnToggleVideo = document.getElementById('btn-toggle-video');
+
 const nowThumb = document.getElementById('now-thumb');
 const nowTitle = document.getElementById('now-title');
 const nowStatus = document.getElementById('now-status');
@@ -106,6 +114,268 @@ let searchSeq = 0;
 let lastSearchedKey = '';
 let isDraggingQueue = false;
 let pendingListsRender = false;
+
+let remoteYtPlayer = null;
+let remoteYtReady = false;
+let remoteLoadedQueueId = null;
+let remoteLastSeekSeq = 0;
+let remoteLastSyncAtMs = 0;
+let remoteHasInitialSnap = false;
+let remoteSyncAnchorSec = 0;
+let remoteSyncAnchorLocalMs = 0;
+let remoteLastDriftSeekAt = 0;
+let remoteTapFallbackTimer = null;
+let remoteVideoVisible = (() => {
+  try {
+    return localStorage.getItem('kt_remote_show_video') !== '0';
+  } catch {
+    return true;
+  }
+})();
+let remotePseudoFullscreen = false;
+
+function isRemoteFullscreenActive() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  return Boolean((fsEl && fsEl === remoteVideoStage) || remotePseudoFullscreen);
+}
+
+function updateFullscreenButtonLabel() {
+  if (!btnRemoteFullscreen) return;
+  btnRemoteFullscreen.textContent = isRemoteFullscreenActive() ? 'ย่อ' : 'เต็มจอ';
+}
+
+function exitRemoteFullscreenIfNeeded() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl && fsEl === remoteVideoStage) {
+    if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  }
+  if (remotePseudoFullscreen) {
+    remotePseudoFullscreen = false;
+    remoteVideoStage?.classList.remove('is-fullscreen');
+  }
+  updateFullscreenButtonLabel();
+}
+
+function clearTapFallbackTimer() {
+  if (remoteTapFallbackTimer) {
+    clearTimeout(remoteTapFallbackTimer);
+    remoteTapFallbackTimer = null;
+  }
+}
+
+function getExpectedTvTimeSec() {
+  const pb = roomData?.playback || {};
+  const maxDur = Number(roomData?.currentSong?.durationSec) || 7200;
+  let sec = remoteSyncAnchorSec;
+  if (pb.isPlaying && remoteSyncAnchorLocalMs > 0) {
+    sec += Math.max(0, (Date.now() - remoteSyncAnchorLocalMs) / 1000);
+  }
+  return Math.max(0, Math.min(maxDur > 0 ? maxDur : 7200, sec));
+}
+
+function updateRemoteSyncAnchor(song, pb) {
+  if (!song) {
+    remoteLastSyncAtMs = 0;
+    remoteSyncAnchorSec = 0;
+    remoteSyncAnchorLocalMs = 0;
+    remoteHasInitialSnap = true;
+    return;
+  }
+  const hasSyncSec = typeof pb.syncTimeSec === 'number' && Number.isFinite(pb.syncTimeSec);
+  const syncSec = hasSyncSec ? Math.max(0, Math.min(7200, pb.syncTimeSec)) : null;
+  const syncAtMs = pb.syncAt && typeof pb.syncAt.toMillis === 'function' ? pb.syncAt.toMillis() : 0;
+
+  if (remoteLoadedQueueId !== song.queueId) {
+    if (syncSec !== null && syncAtMs > 0) {
+      const elapsed = pb.isPlaying ? Math.max(0, Math.min(7200, (Date.now() - syncAtMs) / 1000)) : 0;
+      remoteSyncAnchorSec = syncSec + elapsed;
+      remoteSyncAnchorLocalMs = Date.now();
+      remoteLastSyncAtMs = syncAtMs;
+    } else {
+      remoteSyncAnchorSec = Math.max(0, Math.min(7200, Number(pb.seekTarget) || 0));
+      remoteSyncAnchorLocalMs = Date.now();
+      remoteLastSyncAtMs = 0;
+    }
+  } else if (syncSec !== null && syncAtMs > 0 && syncAtMs !== remoteLastSyncAtMs) {
+    remoteLastSyncAtMs = syncAtMs;
+    if (remoteHasInitialSnap) {
+      remoteSyncAnchorSec = pb.isPlaying ? syncSec + 0.15 : syncSec;
+      remoteSyncAnchorLocalMs = Date.now();
+    } else {
+      const elapsed = pb.isPlaying ? Math.max(0, Math.min(7200, (Date.now() - syncAtMs) / 1000)) : 0;
+      remoteSyncAnchorSec = syncSec + elapsed;
+      remoteSyncAnchorLocalMs = Date.now();
+    }
+  }
+  remoteHasInitialSnap = true;
+}
+
+function createRemoteYtPlayer() {
+  if (remoteYtPlayer || !window.YT?.Player || !document.getElementById('remote-yt-player')) return;
+  remoteYtPlayer = new window.YT.Player('remote-yt-player', {
+    width: '100%',
+    height: '100%',
+    playerVars: {
+      autoplay: 1,
+      mute: 1,
+      controls: 0,
+      disablekb: 1,
+      fs: 0,
+      rel: 0,
+      modestbranding: 1,
+      playsinline: 1,
+      iv_load_policy: 3,
+    },
+    events: {
+      onReady: () => {
+        remoteYtReady = true;
+        remoteYtPlayer.mute?.();
+        syncRemoteVideo({ forceSeek: true });
+      },
+      onStateChange: (event) => {
+        const st = event.data;
+        if (st === 1 || st === 3) {
+          remoteYtPlayer?.mute?.();
+        }
+        if (st === 1) {
+          btnRemoteTapPlay?.classList.add('hidden');
+          clearTapFallbackTimer();
+          syncRemoteVideo();
+        }
+        // Never call advanceRoomSong from remote on ENDED (0)
+      },
+      onError: (event) => {
+        if (!remoteVideoErrorEl) return;
+        const code = event.data;
+        remoteVideoErrorEl.textContent = (code === 101 || code === 150)
+          ? 'คลิปนี้ปิดการฝังวิดีโอ'
+          : 'ไม่สามารถแสดงภาพได้';
+        remoteVideoErrorEl.classList.remove('hidden');
+        btnRemoteTapPlay?.classList.add('hidden');
+        clearTapFallbackTimer();
+      },
+    },
+  });
+}
+
+const prevRemoteYtReady = window.onYouTubeIframeAPIReady;
+window.onYouTubeIframeAPIReady = () => {
+  prevRemoteYtReady?.();
+  if (roomData?.currentSong && remoteVideoVisible) {
+    createRemoteYtPlayer();
+  }
+};
+
+function syncRemoteVideo({ forceSeek = false } = {}) {
+  const song = roomData?.currentSong || null;
+  const pb = roomData?.playback || {};
+
+  if (!song) {
+    exitRemoteFullscreenIfNeeded();
+    clearTapFallbackTimer();
+    btnToggleVideo?.classList.add('hidden');
+    remoteVideoStage?.classList.add('hidden');
+    remoteVideoErrorEl?.classList.add('hidden');
+    btnRemoteTapPlay?.classList.add('hidden');
+    nowThumb?.classList.add('hidden');
+    if (remoteLoadedQueueId !== null && remoteYtReady && remoteYtPlayer) {
+      remoteYtPlayer.stopVideo?.();
+    }
+    remoteLoadedQueueId = null;
+    return;
+  }
+
+  if (btnToggleVideo) {
+    btnToggleVideo.classList.remove('hidden');
+    btnToggleVideo.textContent = remoteVideoVisible ? 'ซ่อนภาพ' : 'แสดงภาพ';
+  }
+  if (remoteVideoBadge) {
+    remoteVideoBadge.textContent = pb.isPlaying ? 'ปิดเสียง · ซิงค์ทีวี' : 'หยุดชั่วคราว';
+  }
+
+  if (!remoteVideoVisible) {
+    exitRemoteFullscreenIfNeeded();
+    clearTapFallbackTimer();
+    remoteVideoStage?.classList.add('hidden');
+    btnRemoteTapPlay?.classList.add('hidden');
+    if (song.thumbnail) {
+      nowThumb.src = song.thumbnail;
+      nowThumb.classList.remove('hidden');
+    } else {
+      nowThumb.classList.add('hidden');
+    }
+    if (remoteYtReady && remoteYtPlayer) {
+      remoteYtPlayer.pauseVideo?.();
+    }
+    return;
+  }
+
+  nowThumb?.classList.add('hidden');
+  remoteVideoStage?.classList.remove('hidden');
+  if (!remoteYtPlayer) {
+    createRemoteYtPlayer();
+  }
+  if (!remoteYtReady || !remoteYtPlayer) return;
+
+  remoteYtPlayer.mute?.();
+  const targetSec = getExpectedTvTimeSec();
+  const curSeekSeq = Number(pb.seekSeq) || 0;
+  let loadedNow = false;
+
+  if (remoteLoadedQueueId !== song.queueId) {
+    remoteLoadedQueueId = song.queueId;
+    remoteLastSeekSeq = curSeekSeq;
+    remoteLastDriftSeekAt = Date.now();
+    loadedNow = true;
+    remoteVideoErrorEl?.classList.add('hidden');
+    btnRemoteTapPlay?.classList.add('hidden');
+    if (pb.isPlaying) {
+      remoteYtPlayer.loadVideoById?.({ videoId: song.videoId, startSeconds: targetSec });
+    } else {
+      remoteYtPlayer.cueVideoById?.({ videoId: song.videoId, startSeconds: targetSec });
+    }
+  } else if (curSeekSeq > remoteLastSeekSeq) {
+    remoteLastSeekSeq = curSeekSeq;
+    const seekToSec = Math.max(0, Math.min(7200, Number(pb.seekTarget) || 0));
+    remoteSyncAnchorSec = seekToSec;
+    remoteSyncAnchorLocalMs = Date.now();
+    remoteLastDriftSeekAt = Date.now();
+    remoteYtPlayer.seekTo?.(seekToSec, true);
+  } else {
+    const playerCur = Number(remoteYtPlayer.getCurrentTime?.() || 0);
+    const drift = Math.abs(playerCur - targetSec);
+    const threshold = forceSeek ? 0.35 : 1.5;
+    const cooldownOk = forceSeek || (Date.now() - remoteLastDriftSeekAt >= 3500);
+    if (drift > threshold && cooldownOk) {
+      remoteLastDriftSeekAt = Date.now();
+      remoteYtPlayer.seekTo?.(targetSec, true);
+    }
+  }
+
+  const st = remoteYtPlayer.getPlayerState?.();
+  if (pb.isPlaying) {
+    if (!loadedNow && st !== 1 && st !== 3) {
+      remoteYtPlayer.playVideo?.();
+    }
+    if (!remoteTapFallbackTimer && st !== 1 && st !== 3) {
+      remoteTapFallbackTimer = setTimeout(() => {
+        remoteTapFallbackTimer = null;
+        if (!remoteVideoVisible || !roomData?.playback?.isPlaying || !remoteYtReady || !remoteYtPlayer) return;
+        const curState = remoteYtPlayer.getPlayerState?.();
+        if (curState !== 1 && curState !== 3 && remoteVideoErrorEl?.classList.contains('hidden')) {
+          btnRemoteTapPlay?.classList.remove('hidden');
+        }
+      }, 1600);
+    }
+  } else {
+    clearTapFallbackTimer();
+    btnRemoteTapPlay?.classList.add('hidden');
+    if (st === 1 || st === 3) {
+      remoteYtPlayer.pauseVideo?.();
+    }
+  }
+}
 
 playPauseIcon.innerHTML = SVG_PLAY;
 btnMute.innerHTML = SVG_VOL;
@@ -333,12 +603,6 @@ function renderRoom() {
 
   if (song) {
     nowTitle.textContent = song.title;
-    if (song.thumbnail) {
-      nowThumb.src = song.thumbnail;
-      nowThumb.classList.remove('hidden');
-    } else {
-      nowThumb.classList.add('hidden');
-    }
     nowStatus.textContent = pb.isPlaying ? 'กำลังเล่น' : 'หยุดชั่วคราว';
     btnReplay.disabled = false;
     btnPlayPause.disabled = false;
@@ -346,7 +610,6 @@ function renderRoom() {
     playPauseIcon.innerHTML = pb.isPlaying ? SVG_PAUSE : SVG_PLAY;
     playPauseLabel.textContent = pb.isPlaying ? 'หยุด' : 'เล่น';
   } else {
-    nowThumb.classList.add('hidden');
     nowTitle.textContent = 'ยังไม่มีเพลง';
     nowStatus.textContent = '';
     btnReplay.disabled = true;
@@ -355,6 +618,9 @@ function renderRoom() {
     playPauseIcon.innerHTML = SVG_PLAY;
     playPauseLabel.textContent = 'เล่น';
   }
+
+  updateRemoteSyncAnchor(song, pb);
+  syncRemoteVideo();
 
   keyValue.textContent = formatKey(pitch);
   keyValue.classList.toggle('shifted', pitch !== 0);
@@ -888,11 +1154,14 @@ filterPills.forEach((pill) => {
 
 btnReplay.addEventListener('click', () => {
   if (!roomData) return;
-  const prev = applyOptimisticPlayback({ seekTarget: 0, isPlaying: true });
+  remoteSyncAnchorSec = 0;
+  remoteSyncAnchorLocalMs = Date.now();
+  const prev = applyOptimisticPlayback({ seekTarget: 0, isPlaying: true, syncTimeSec: 0 });
   updateRoomPlayback(roomId, {
     seekSeq: (prev?.seekSeq || 0) + 1,
     seekTarget: 0,
     isPlaying: true,
+    syncTimeSec: 0,
   }, prev).catch(() => {});
 });
 
@@ -1023,6 +1292,74 @@ connText.textContent = roomId || '----';
 authBannerText.textContent = isValidRoomId(roomId)
   ? `เข้าสู่ระบบเพื่อเข้าห้อง ${roomId}`
   : 'เข้าสู่ระบบด้วย Google';
+
+btnToggleVideo?.addEventListener('click', () => {
+  remoteVideoVisible = !remoteVideoVisible;
+  try {
+    localStorage.setItem('kt_remote_show_video', remoteVideoVisible ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+  renderRoom();
+  if (remoteVideoVisible) {
+    syncRemoteVideo({ forceSeek: true });
+  }
+});
+
+btnRemoteResync?.addEventListener('click', () => {
+  syncRemoteVideo({ forceSeek: true });
+  showToast('ซิงค์เวลาแล้ว', 'success');
+});
+
+btnRemoteFullscreen?.addEventListener('click', async () => {
+  if (!remoteVideoStage) return;
+  if (isRemoteFullscreenActive()) {
+    exitRemoteFullscreenIfNeeded();
+    return;
+  }
+  const reqFs = remoteVideoStage.requestFullscreen || remoteVideoStage.webkitRequestFullscreen;
+  if (reqFs) {
+    try {
+      await reqFs.call(remoteVideoStage);
+      updateFullscreenButtonLabel();
+      return;
+    } catch {
+      // Fallback to viewport-fixed fullscreen mode
+    }
+  }
+  remotePseudoFullscreen = true;
+  remoteVideoStage.classList.add('is-fullscreen');
+  updateFullscreenButtonLabel();
+});
+
+document.addEventListener('fullscreenchange', updateFullscreenButtonLabel);
+document.addEventListener('webkitfullscreenchange', updateFullscreenButtonLabel);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && remotePseudoFullscreen) {
+    exitRemoteFullscreenIfNeeded();
+  }
+});
+
+btnRemoteTapPlay?.addEventListener('click', () => {
+  btnRemoteTapPlay.classList.add('hidden');
+  clearTapFallbackTimer();
+  if (!remoteYtReady || !remoteYtPlayer) return;
+  remoteYtPlayer.mute?.();
+  remoteYtPlayer.seekTo?.(getExpectedTvTimeSec(), true);
+  remoteYtPlayer.playVideo?.();
+});
+
+setInterval(() => {
+  if (!remoteVideoVisible || !roomData?.currentSong || document.visibilityState !== 'visible') return;
+  if (!remoteYtReady || !remoteYtPlayer) return;
+  syncRemoteVideo();
+}, 2000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && remoteVideoVisible && roomData?.currentSong) {
+    syncRemoteVideo({ forceSeek: true });
+  }
+});
 
 watchAuthState((user) => {
   currentUser = user;

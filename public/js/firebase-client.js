@@ -207,6 +207,8 @@ export async function createRoom(user, roomName = 'ห้องคาราโ�
         seekTarget: 0,
         showQr: true,
         pitchBridgeActive: false,
+        syncTimeSec: 0,
+        syncAt: serverTimestamp(),
       },
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -335,7 +337,7 @@ function buildNextPlayback(cur = {}, patch = {}) {
   const wantsSeekBump = Boolean(patch.__bumpSeek) || (patch.seekSeq !== undefined && Number(patch.seekSeq) > curSeekSeq);
   const nextSeekSeq = wantsSeekBump ? Math.min(1000000000, curSeekSeq + 1) : curSeekSeq;
   const curVol = Number.isFinite(Number(cur.volume)) ? Math.round(Number(cur.volume)) : 85;
-  return {
+  const next = {
     isPlaying: patch.isPlaying !== undefined ? Boolean(patch.isPlaying) : Boolean(cur.isPlaying),
     pitchSemitones: patch.pitchSemitones !== undefined
       ? Math.max(-6, Math.min(6, Math.round(Number(patch.pitchSemitones) || 0)))
@@ -351,6 +353,19 @@ function buildNextPlayback(cur = {}, patch = {}) {
     showQr: patch.showQr !== undefined ? Boolean(patch.showQr) : (cur.showQr !== undefined ? Boolean(cur.showQr) : true),
     pitchBridgeActive: patch.pitchBridgeActive !== undefined ? Boolean(patch.pitchBridgeActive) : Boolean(cur.pitchBridgeActive),
   };
+  if (patch.syncTimeSec !== undefined) {
+    next.syncTimeSec = Math.max(0, Math.min(7200, Math.round((Number(patch.syncTimeSec) || 0) * 10) / 10));
+    next.syncAt = patch.syncAt || serverTimestamp();
+  } else if (
+    typeof cur.syncTimeSec === 'number'
+    && Number.isFinite(cur.syncTimeSec)
+    && cur.syncAt
+    && typeof cur.syncAt.toMillis === 'function'
+  ) {
+    next.syncTimeSec = Math.max(0, Math.min(7200, cur.syncTimeSec));
+    next.syncAt = cur.syncAt;
+  }
+  return next;
 }
 
 export async function addSongToRoom(
@@ -379,6 +394,8 @@ export async function addSongToRoom(
         isPlaying: true,
         pitchSemitones: 0,
         seekTarget: 0,
+        syncTimeSec: 0,
+        syncAt: serverTimestamp(),
         __bumpSeek: true,
       });
 
@@ -452,7 +469,10 @@ async function flushPlaybackQueue(roomId) {
   try {
     const { db } = await getFirebaseClients();
     const roomRef = doc(db, 'rooms', roomId);
-    if (basePlayback) {
+    const hasPendingSyncAt = basePlayback
+      && typeof basePlayback.syncTimeSec === 'number'
+      && !(basePlayback.syncAt && typeof basePlayback.syncAt.toMillis === 'function');
+    if (basePlayback && !hasPendingSyncAt) {
       const next = buildNextPlayback(basePlayback, patch);
       try {
         await updateDoc(roomRef, { playback: next, updatedAt: serverTimestamp() });
@@ -540,6 +560,8 @@ export async function advanceRoomSong(roomId, expectedQueueId = null, { roomSnap
         isPlaying: Boolean(nextCurrent),
         pitchSemitones: 0,
         seekTarget: 0,
+        syncTimeSec: 0,
+        syncAt: serverTimestamp(),
         __bumpSeek: true,
       });
       if (nextItem && nextItem.id) {
@@ -587,6 +609,8 @@ export async function advanceRoomSong(roomId, expectedQueueId = null, { roomSnap
         isPlaying: Boolean(nextCurrent),
         pitchSemitones: 0,
         seekTarget: 0,
+        syncTimeSec: 0,
+        syncAt: serverTimestamp(),
         __bumpSeek: true,
       });
 
@@ -670,4 +694,16 @@ export async function reorderQueueSongs(roomId, orderedIds) {
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `rooms/${roomId}/queue`);
   }
+}
+
+export async function syncTvPlaybackClock(roomId, currentTimeSec) {
+  if (!isValidRoomId(roomId)) return;
+  const cleanSec = Math.max(0, Math.min(7200, Math.round((Number(currentTimeSec) || 0) * 10) / 10));
+  const { db } = await getFirebaseClients();
+  const roomRef = doc(db, 'rooms', roomId);
+  await updateDoc(roomRef, {
+    'playback.syncTimeSec': cleanSec,
+    'playback.syncAt': serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
 }
