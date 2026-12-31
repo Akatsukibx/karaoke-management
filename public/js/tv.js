@@ -280,21 +280,34 @@ function createYtPlayer() {
             clearTimeout(clockSyncPlayTimer);
             clockSyncPlayTimer = null;
           }
+          if (clockSyncFollowupTimer) {
+            clearTimeout(clockSyncFollowupTimer);
+            clockSyncFollowupTimer = null;
+          }
           advanceRoomSong(roomId, roomData.currentSong.queueId, {
             roomSnapshot: roomData,
             nextItem: queuedSongs[0] || null,
           }).catch(() => {});
         } else if (event.data === window.YT.PlayerState.PLAYING) {
           if (clockSyncPlayTimer) clearTimeout(clockSyncPlayTimer);
+          if (clockSyncFollowupTimer) clearTimeout(clockSyncFollowupTimer);
           lastClockObservedSec = null;
           clockSyncPlayTimer = setTimeout(() => {
             clockSyncPlayTimer = null;
             reportTvPlaybackClock(true);
-          }, 350);
+          }, 150);
+          clockSyncFollowupTimer = setTimeout(() => {
+            clockSyncFollowupTimer = null;
+            reportTvPlaybackClock(true);
+          }, 1200);
         } else if (event.data === window.YT.PlayerState.PAUSED) {
           if (clockSyncPlayTimer) {
             clearTimeout(clockSyncPlayTimer);
             clockSyncPlayTimer = null;
+          }
+          if (clockSyncFollowupTimer) {
+            clearTimeout(clockSyncFollowupTimer);
+            clockSyncFollowupTimer = null;
           }
           reportTvPlaybackClock(true);
         }
@@ -798,6 +811,7 @@ let lastClockSyncQueueId = null;
 let lastClockObservedSec = null;
 let lastClockObservedAt = 0;
 let clockSyncPlayTimer = null;
+let clockSyncFollowupTimer = null;
 
 function reportTvPlaybackClock(force = false) {
   if (!unlocked || !ytReady || !ytPlayer || !roomData?.currentSong || !isValidRoomId(roomId) || !currentUser) {
@@ -813,15 +827,15 @@ function reportTvPlaybackClock(force = false) {
   const songChanged = queueId !== lastClockSyncQueueId;
 
   if (songChanged) {
-    if (now - lastClockSyncSentAt < 400) return;
-  } else if (now - lastClockSyncSentAt < 1200) {
+    if (now - lastClockSyncSentAt < 300) return;
+  } else if (now - lastClockSyncSentAt < 800) {
     return;
   }
 
   if (!force && !songChanged) {
     if (st === 1) {
-      if (now - lastClockSyncSentAt < 6000) return;
-    } else if (lastClockSyncVideoSec !== null && Math.abs(curSec - lastClockSyncVideoSec) <= 0.8) {
+      if (now - lastClockSyncSentAt < 4000) return;
+    } else if (lastClockSyncVideoSec !== null && Math.abs(curSec - lastClockSyncVideoSec) <= 0.4) {
       return;
     }
   }
@@ -847,7 +861,7 @@ function tickTvClockSync() {
   let force = false;
   if (st === 1 && lastClockObservedSec !== null && lastClockSyncQueueId === queueId) {
     const expected = lastClockObservedSec + (now - lastClockObservedAt) / 1000;
-    if (Math.abs(curSec - expected) > 2.2) {
+    if (Math.abs(curSec - expected) > 1.5) {
       force = true;
     }
   }
@@ -1147,6 +1161,10 @@ function applyRoomState(state) {
     if (clockSyncPlayTimer) {
       clearTimeout(clockSyncPlayTimer);
       clockSyncPlayTimer = null;
+    }
+    if (clockSyncFollowupTimer) {
+      clearTimeout(clockSyncFollowupTimer);
+      clockSyncFollowupTimer = null;
     }
     lastClockSyncVideoSec = null;
     lastClockSyncQueueId = null;

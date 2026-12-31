@@ -43,7 +43,9 @@ const resultsContainer = document.getElementById('results-container');
 
 const remoteVideoStage = document.getElementById('remote-video-stage');
 const remoteVideoBadge = document.getElementById('remote-video-badge');
+const btnRemoteSyncMinus = document.getElementById('btn-remote-sync-minus');
 const btnRemoteResync = document.getElementById('btn-remote-resync');
+const btnRemoteSyncPlus = document.getElementById('btn-remote-sync-plus');
 const btnRemoteFullscreen = document.getElementById('btn-remote-fullscreen');
 const btnRemoteTapPlay = document.getElementById('btn-remote-tap-play');
 const remoteVideoErrorEl = document.getElementById('remote-video-error');
@@ -118,13 +120,23 @@ let pendingListsRender = false;
 let remoteYtPlayer = null;
 let remoteYtReady = false;
 let remoteLoadedQueueId = null;
+let remoteAnchorQueueId = null;
+let remoteGotLiveTvPulse = false;
+let remoteNeedsPostLoadSnap = false;
 let remoteLastSeekSeq = 0;
 let remoteLastSyncAtMs = 0;
-let remoteHasInitialSnap = false;
 let remoteSyncAnchorSec = 0;
 let remoteSyncAnchorLocalMs = 0;
-let remoteLastDriftSeekAt = 0;
+let remoteLastActualSeekAt = 0;
 let remoteTapFallbackTimer = null;
+let remoteOffsetSec = (() => {
+  try {
+    const v = Number(localStorage.getItem('kt_remote_sync_offset'));
+    return Number.isFinite(v) ? Math.max(-2, Math.min(2, Math.round(v * 10) / 10)) : 0;
+  } catch {
+    return 0;
+  }
+})();
 let remoteVideoVisible = (() => {
   try {
     return localStorage.getItem('kt_remote_show_video') !== '0';
@@ -133,6 +145,20 @@ let remoteVideoVisible = (() => {
   }
 })();
 let remotePseudoFullscreen = false;
+
+function renderSyncOffsetButton() {
+  if (!btnRemoteResync) return;
+  if (remoteOffsetSec === 0) {
+    btnRemoteResync.textContent = 'ซิงค์';
+    btnRemoteResync.classList.remove('shifted');
+  } else {
+    const sign = remoteOffsetSec > 0 ? '+' : '−';
+    btnRemoteResync.textContent = `${sign}${Math.abs(remoteOffsetSec).toFixed(1)}s`;
+    btnRemoteResync.classList.add('shifted');
+  }
+}
+
+renderSyncOffsetButton();
 
 function isRemoteFullscreenActive() {
   const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
@@ -171,25 +197,36 @@ function getExpectedTvTimeSec() {
   if (pb.isPlaying && remoteSyncAnchorLocalMs > 0) {
     sec += Math.max(0, (Date.now() - remoteSyncAnchorLocalMs) / 1000);
   }
+  sec += remoteOffsetSec;
   return Math.max(0, Math.min(maxDur > 0 ? maxDur : 7200, sec));
 }
 
 function updateRemoteSyncAnchor(song, pb) {
   if (!song) {
+    remoteAnchorQueueId = null;
     remoteLastSyncAtMs = 0;
+    remoteGotLiveTvPulse = false;
+    remoteNeedsPostLoadSnap = false;
     remoteSyncAnchorSec = 0;
     remoteSyncAnchorLocalMs = 0;
-    remoteHasInitialSnap = true;
-    return;
+    return { gotFreshLivePulse: false };
   }
   const hasSyncSec = typeof pb.syncTimeSec === 'number' && Number.isFinite(pb.syncTimeSec);
   const syncSec = hasSyncSec ? Math.max(0, Math.min(7200, pb.syncTimeSec)) : null;
   const syncAtMs = pb.syncAt && typeof pb.syncAt.toMillis === 'function' ? pb.syncAt.toMillis() : 0;
 
-  if (remoteLoadedQueueId !== song.queueId) {
+  if (remoteAnchorQueueId !== song.queueId) {
+    remoteAnchorQueueId = song.queueId;
+    remoteGotLiveTvPulse = false;
+    remoteNeedsPostLoadSnap = true;
     if (syncSec !== null && syncAtMs > 0) {
-      const elapsed = pb.isPlaying ? Math.max(0, Math.min(7200, (Date.now() - syncAtMs) / 1000)) : 0;
-      remoteSyncAnchorSec = syncSec + elapsed;
+      if (syncSec > 0.25) {
+        // Mid-song join: cap elapsed estimation to 6s to resist device clock skew; next TV pulse locks exact
+        const elapsed = pb.isPlaying ? Math.max(0, Math.min(6, (Date.now() - syncAtMs) / 1000)) : 0;
+        remoteSyncAnchorSec = syncSec + elapsed;
+      } else {
+        remoteSyncAnchorSec = syncSec;
+      }
       remoteSyncAnchorLocalMs = Date.now();
       remoteLastSyncAtMs = syncAtMs;
     } else {
@@ -197,18 +234,19 @@ function updateRemoteSyncAnchor(song, pb) {
       remoteSyncAnchorLocalMs = Date.now();
       remoteLastSyncAtMs = 0;
     }
-  } else if (syncSec !== null && syncAtMs > 0 && syncAtMs !== remoteLastSyncAtMs) {
+    return { gotFreshLivePulse: false };
+  }
+
+  if (syncSec !== null && syncAtMs > 0 && syncAtMs !== remoteLastSyncAtMs) {
     remoteLastSyncAtMs = syncAtMs;
-    if (remoteHasInitialSnap) {
-      remoteSyncAnchorSec = pb.isPlaying ? syncSec + 0.15 : syncSec;
-      remoteSyncAnchorLocalMs = Date.now();
-    } else {
-      const elapsed = pb.isPlaying ? Math.max(0, Math.min(7200, (Date.now() - syncAtMs) / 1000)) : 0;
-      remoteSyncAnchorSec = syncSec + elapsed;
-      remoteSyncAnchorLocalMs = Date.now();
+    remoteSyncAnchorSec = syncSec;
+    remoteSyncAnchorLocalMs = Date.now();
+    if (syncSec > 0.05 || !pb.isPlaying) {
+      remoteGotLiveTvPulse = true;
+      return { gotFreshLivePulse: true };
     }
   }
-  remoteHasInitialSnap = true;
+  return { gotFreshLivePulse: false };
 }
 
 function createRemoteYtPlayer() {
@@ -241,7 +279,7 @@ function createRemoteYtPlayer() {
         if (st === 1) {
           btnRemoteTapPlay?.classList.add('hidden');
           clearTapFallbackTimer();
-          syncRemoteVideo();
+          syncRemoteVideo({ fromLivePulse: remoteGotLiveTvPulse });
         }
         // Never call advanceRoomSong from remote on ENDED (0)
       },
@@ -267,7 +305,7 @@ window.onYouTubeIframeAPIReady = () => {
   }
 };
 
-function syncRemoteVideo({ forceSeek = false } = {}) {
+function syncRemoteVideo({ forceSeek = false, fromLivePulse = false } = {}) {
   const song = roomData?.currentSong || null;
   const pb = roomData?.playback || {};
 
@@ -291,7 +329,13 @@ function syncRemoteVideo({ forceSeek = false } = {}) {
     btnToggleVideo.textContent = remoteVideoVisible ? 'ซ่อนภาพ' : 'แสดงภาพ';
   }
   if (remoteVideoBadge) {
-    remoteVideoBadge.textContent = pb.isPlaying ? 'ปิดเสียง · ซิงค์ทีวี' : 'หยุดชั่วคราว';
+    if (!pb.isPlaying) {
+      remoteVideoBadge.textContent = 'หยุดชั่วคราว';
+    } else if (remoteGotLiveTvPulse) {
+      remoteVideoBadge.textContent = 'ปิดเสียง · ซิงค์ทีวี';
+    } else {
+      remoteVideoBadge.textContent = 'ปิดเสียง · รอซิงค์ทีวี';
+    }
   }
 
   if (!remoteVideoVisible) {
@@ -321,12 +365,12 @@ function syncRemoteVideo({ forceSeek = false } = {}) {
   remoteYtPlayer.mute?.();
   const targetSec = getExpectedTvTimeSec();
   const curSeekSeq = Number(pb.seekSeq) || 0;
+  const st = remoteYtPlayer.getPlayerState?.();
   let loadedNow = false;
 
   if (remoteLoadedQueueId !== song.queueId) {
     remoteLoadedQueueId = song.queueId;
     remoteLastSeekSeq = curSeekSeq;
-    remoteLastDriftSeekAt = Date.now();
     loadedNow = true;
     remoteVideoErrorEl?.classList.add('hidden');
     btnRemoteTapPlay?.classList.add('hidden');
@@ -340,20 +384,28 @@ function syncRemoteVideo({ forceSeek = false } = {}) {
     const seekToSec = Math.max(0, Math.min(7200, Number(pb.seekTarget) || 0));
     remoteSyncAnchorSec = seekToSec;
     remoteSyncAnchorLocalMs = Date.now();
-    remoteLastDriftSeekAt = Date.now();
-    remoteYtPlayer.seekTo?.(seekToSec, true);
-  } else {
+    remoteNeedsPostLoadSnap = true;
+    remoteLastActualSeekAt = Date.now();
+    remoteYtPlayer.seekTo?.(Math.max(0, seekToSec + remoteOffsetSec), true);
+  } else if (st === 1 || st === 2 || forceSeek) {
     const playerCur = Number(remoteYtPlayer.getCurrentTime?.() || 0);
     const drift = Math.abs(playerCur - targetSec);
-    const threshold = forceSeek ? 0.35 : 1.5;
-    const cooldownOk = forceSeek || (Date.now() - remoteLastDriftSeekAt >= 3500);
+    let threshold = 0.5;
+    let cooldownOk = Date.now() - remoteLastActualSeekAt >= 2400;
+    if (forceSeek) {
+      threshold = 0.25;
+      cooldownOk = true;
+    } else if (fromLivePulse && remoteNeedsPostLoadSnap && remoteGotLiveTvPulse) {
+      threshold = 0.3;
+      cooldownOk = true;
+      remoteNeedsPostLoadSnap = false;
+    }
     if (drift > threshold && cooldownOk) {
-      remoteLastDriftSeekAt = Date.now();
+      remoteLastActualSeekAt = Date.now();
       remoteYtPlayer.seekTo?.(targetSec, true);
     }
   }
 
-  const st = remoteYtPlayer.getPlayerState?.();
   if (pb.isPlaying) {
     if (!loadedNow && st !== 1 && st !== 3) {
       remoteYtPlayer.playVideo?.();
@@ -619,8 +671,8 @@ function renderRoom() {
     playPauseLabel.textContent = 'เล่น';
   }
 
-  updateRemoteSyncAnchor(song, pb);
-  syncRemoteVideo();
+  const { gotFreshLivePulse } = updateRemoteSyncAnchor(song, pb);
+  syncRemoteVideo({ fromLivePulse: gotFreshLivePulse });
 
   keyValue.textContent = formatKey(pitch);
   keyValue.classList.toggle('shifted', pitch !== 0);
@@ -1306,6 +1358,26 @@ btnToggleVideo?.addEventListener('click', () => {
   }
 });
 
+function adjustRemoteSyncOffset(delta) {
+  remoteOffsetSec = Math.max(-2, Math.min(2, Math.round((remoteOffsetSec + delta) * 10) / 10));
+  try {
+    localStorage.setItem('kt_remote_sync_offset', String(remoteOffsetSec));
+  } catch {
+    // Ignore storage errors
+  }
+  renderSyncOffsetButton();
+  syncRemoteVideo({ forceSeek: true });
+  if (remoteOffsetSec === 0) {
+    showToast('รีเซ็ตเวลา 0 วิ', 'success');
+  } else {
+    const sign = remoteOffsetSec > 0 ? '+' : '−';
+    showToast(`ปรับเวลา ${sign}${Math.abs(remoteOffsetSec).toFixed(1)} วิ`, 'success');
+  }
+}
+
+btnRemoteSyncMinus?.addEventListener('click', () => adjustRemoteSyncOffset(-0.2));
+btnRemoteSyncPlus?.addEventListener('click', () => adjustRemoteSyncOffset(0.2));
+
 btnRemoteResync?.addEventListener('click', () => {
   syncRemoteVideo({ forceSeek: true });
   showToast('ซิงค์เวลาแล้ว', 'success');
@@ -1353,7 +1425,7 @@ setInterval(() => {
   if (!remoteVideoVisible || !roomData?.currentSong || document.visibilityState !== 'visible') return;
   if (!remoteYtReady || !remoteYtPlayer) return;
   syncRemoteVideo();
-}, 2000);
+}, 1000);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && remoteVideoVisible && roomData?.currentSong) {

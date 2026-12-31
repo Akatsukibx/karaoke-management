@@ -354,7 +354,7 @@ function buildNextPlayback(cur = {}, patch = {}) {
     pitchBridgeActive: patch.pitchBridgeActive !== undefined ? Boolean(patch.pitchBridgeActive) : Boolean(cur.pitchBridgeActive),
   };
   if (patch.syncTimeSec !== undefined) {
-    next.syncTimeSec = Math.max(0, Math.min(7200, Math.round((Number(patch.syncTimeSec) || 0) * 10) / 10));
+    next.syncTimeSec = Math.max(0, Math.min(7200, Math.round((Number(patch.syncTimeSec) || 0) * 100) / 100));
     next.syncAt = patch.syncAt || serverTimestamp();
   } else if (
     typeof cur.syncTimeSec === 'number'
@@ -698,7 +698,7 @@ export async function reorderQueueSongs(roomId, orderedIds) {
 
 export async function syncTvPlaybackClock(roomId, currentTimeSec) {
   if (!isValidRoomId(roomId)) return;
-  const cleanSec = Math.max(0, Math.min(7200, Math.round((Number(currentTimeSec) || 0) * 10) / 10));
+  const cleanSec = Math.max(0, Math.min(7200, Math.round((Number(currentTimeSec) || 0) * 100) / 100));
   const { db } = await getFirebaseClients();
   const roomRef = doc(db, 'rooms', roomId);
   await updateDoc(roomRef, {

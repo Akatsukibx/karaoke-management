@@ -90,7 +90,11 @@
         <div class="remote-video-overlay">
           <span id="remote-video-badge" class="remote-video-badge">ปิดเสียง · ซิงค์ทีวี</span>
           <div class="remote-video-actions">
-            <button id="btn-remote-resync" class="remote-video-btn" type="button" title="ซิงค์เวลาให้ตรงกับทีวี">ซิงค์</button>
+            <div class="remote-sync-group" role="group" aria-label="ปรับเวลาซิงค์กับทีวี">
+              <button id="btn-remote-sync-minus" class="remote-video-btn remote-sync-step" type="button" title="ช้าลง 0.2 วินาที">−</button>
+              <button id="btn-remote-resync" class="remote-video-btn remote-sync-main" type="button" title="ซิงค์เวลาให้ตรงกับทีวี">ซิงค์</button>
+              <button id="btn-remote-sync-plus" class="remote-video-btn remote-sync-step" type="button" title="เร็วขึ้น 0.2 วินาที">+</button>
+            </div>
             <button id="btn-remote-fullscreen" class="remote-video-btn" type="button" title="ขยายเต็มจอ">เต็มจอ</button>
           </div>
         </div>
