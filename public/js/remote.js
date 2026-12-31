@@ -129,12 +129,15 @@ let remoteSyncAnchorSec = 0;
 let remoteSyncAnchorLocalMs = 0;
 let remoteLastActualSeekAt = 0;
 let remoteTapFallbackTimer = null;
+const DEFAULT_REMOTE_SYNC_OFFSET_SEC = -0.2;
 let remoteOffsetSec = (() => {
   try {
-    const v = Number(localStorage.getItem('kt_remote_sync_offset'));
-    return Number.isFinite(v) ? Math.max(-2, Math.min(2, Math.round(v * 10) / 10)) : 0;
+    const raw = localStorage.getItem('kt_remote_sync_offset');
+    if (raw === null || raw === '') return DEFAULT_REMOTE_SYNC_OFFSET_SEC;
+    const v = Number(raw);
+    return Number.isFinite(v) ? Math.max(-2, Math.min(2, Math.round(v * 10) / 10)) : DEFAULT_REMOTE_SYNC_OFFSET_SEC;
   } catch {
-    return 0;
+    return DEFAULT_REMOTE_SYNC_OFFSET_SEC;
   }
 })();
 let remoteVideoVisible = (() => {
@@ -150,12 +153,11 @@ function renderSyncOffsetButton() {
   if (!btnRemoteResync) return;
   if (remoteOffsetSec === 0) {
     btnRemoteResync.textContent = 'ซิงค์';
-    btnRemoteResync.classList.remove('shifted');
   } else {
     const sign = remoteOffsetSec > 0 ? '+' : '−';
     btnRemoteResync.textContent = `${sign}${Math.abs(remoteOffsetSec).toFixed(1)}s`;
-    btnRemoteResync.classList.add('shifted');
   }
+  btnRemoteResync.classList.toggle('shifted', remoteOffsetSec !== DEFAULT_REMOTE_SYNC_OFFSET_SEC);
 }
 
 renderSyncOffsetButton();
@@ -224,6 +226,7 @@ function updateRemoteSyncAnchor(song, pb) {
         // Mid-song join: cap elapsed estimation to 6s to resist device clock skew; next TV pulse locks exact
         const elapsed = pb.isPlaying ? Math.max(0, Math.min(6, (Date.now() - syncAtMs) / 1000)) : 0;
         remoteSyncAnchorSec = syncSec + elapsed;
+        remoteGotLiveTvPulse = true;
       } else {
         remoteSyncAnchorSec = syncSec;
       }
