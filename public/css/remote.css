@@ -593,18 +593,27 @@ body.remote-body a {
   font-size: 0.84rem;
 }
 
+.queue-drag-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
 .drag-handle {
-  width: 26px;
-  height: 42px;
+  width: 36px;
+  height: 46px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   flex-shrink: 0;
   cursor: grab;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   border-radius: 6px;
   margin-left: -4px;
+  background: rgba(255, 255, 255, 0.02);
   transition: background 0.12s ease, color 0.12s ease;
 }
 
@@ -619,13 +628,20 @@ body.remote-body a {
   cursor: default;
 }
 
+.song-item.drag-sibling {
+  transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1);
+  will-change: transform;
+}
+
 .song-item.dragging {
   position: relative;
-  z-index: 15;
+  z-index: 20;
   background: var(--surface-2);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-md);
   opacity: 0.96;
+  will-change: transform;
+  transition: none;
 }
 
 .song-item.dragging .drag-handle {

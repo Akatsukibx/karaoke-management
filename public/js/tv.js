@@ -6,6 +6,7 @@ import {
   subscribeRoom,
   subscribeQueue,
   addSongToRoom,
+  removeQueueSong,
   advanceRoomSong,
   updateRoomPlayback,
   authFetch,
@@ -14,6 +15,7 @@ import {
 } from './firebase-client.js';
 
 const SVG_SEARCH_SM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+const SVG_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
 
 const idleSection = document.getElementById('tv-idle');
 const idleRoomCode = document.getElementById('idle-room-code');
@@ -45,6 +47,8 @@ const topHud = document.getElementById('tv-top-hud');
 const hudPlayDot = document.getElementById('hud-play-dot');
 const hudTitle = document.getElementById('hud-title');
 const btnTvSearch = document.getElementById('btn-tv-search');
+const btnTvQueue = document.getElementById('btn-tv-queue');
+const tvQueueBadge = document.getElementById('tv-queue-badge');
 const btnKeyMenu = document.getElementById('btn-key-menu');
 const keyLiveDot = document.getElementById('key-live-dot');
 const keyBadgeText = document.getElementById('key-badge-text');
@@ -72,6 +76,12 @@ const tvSearchInput = document.getElementById('tv-search-input');
 const btnTvSearchSubmit = document.getElementById('btn-tv-search-submit');
 const tvSuggestList = document.getElementById('tv-suggest-list');
 const tvSearchResults = document.getElementById('tv-search-results');
+
+const tvQueuePopover = document.getElementById('tv-queue-popover');
+const tvQueueCountLabel = document.getElementById('tv-queue-count-label');
+const btnTvQueueClose = document.getElementById('btn-tv-queue-close');
+const tvQueueNow = document.getElementById('tv-queue-now');
+const tvQueueList = document.getElementById('tv-queue-list');
 
 const bridgePill = document.getElementById('tv-bridge-pill');
 const bridgePillText = document.getElementById('bridge-pill-text');
@@ -120,6 +130,7 @@ let staleResetCooldownUntil = 0;
 let unlocked = false;
 let popoverOpen = false;
 let searchPopoverOpen = false;
+let queuePopoverOpen = false;
 let tvSuggestTimer = null;
 let tvLiveSearchTimer = null;
 let tvSuggestAbort = null;
@@ -314,9 +325,9 @@ function wakeHud() {
   topHud.classList.remove('faded');
   nextTicker.classList.remove('faded');
   if (hudFadeTimer) clearTimeout(hudFadeTimer);
-  if (!popoverOpen && !searchPopoverOpen && roomData?.currentSong && roomData.playback?.isPlaying) {
+  if (!popoverOpen && !searchPopoverOpen && !queuePopoverOpen && roomData?.currentSong && roomData.playback?.isPlaying) {
     hudFadeTimer = setTimeout(() => {
-      if (popoverOpen || searchPopoverOpen) return;
+      if (popoverOpen || searchPopoverOpen || queuePopoverOpen) return;
       topHud.classList.add('faded');
       nextTicker.classList.add('faded');
     }, 4500);
@@ -392,8 +403,12 @@ function renderTvSearchResults(items) {
   tvSearchResults.classList.remove('hidden');
   if (!items || items.length === 0) {
     const empty = document.createElement('div');
-    empty.className = 'tv-search-empty';
-    empty.textContent = 'ไม่พบเพลงคาราโอเกะ';
+    empty.className = 'tv-search-no-karaoke';
+    const strong = document.createElement('strong');
+    strong.textContent = 'ไม่มีเวอร์ชั่นคาราโอเกะ';
+    const sub = document.createElement('span');
+    sub.textContent = 'ตรวจสอบทั้ง คาราโอเกะ, Karaoke และ Instrumental แล้วไม่พบ';
+    empty.append(strong, sub);
     tvSearchResults.appendChild(empty);
     return;
   }
@@ -478,10 +493,18 @@ async function runTvSearch(overrideQuery = null, { live = false } = {}) {
     clearTvSuggestions();
     if (btnTvSearchSubmit) btnTvSearchSubmit.disabled = true;
   }
+  if (tvSearchResults && (!live || tvSearchResults.classList.contains('hidden') || !tvSearchResults.children.length)) {
+    tvSearchResults.innerHTML = '';
+    const loading = document.createElement('div');
+    loading.className = 'tv-search-empty';
+    loading.textContent = 'กำลังตรวจสอบเวอร์ชั่นคาราโอเกะ...';
+    tvSearchResults.appendChild(loading);
+    tvSearchResults.classList.remove('hidden');
+  }
   try {
-    // TV search is strictly karaoke-only
+    // TV search is strictly karaoke-only with multi-pass verification
     const res = await authFetch(
-      `/api/search?q=${encodeURIComponent(q)}&mode=karaoke&pitch=0`,
+      `/api/search?q=${encodeURIComponent(q)}&mode=karaoke&strict=1&pitch=0`,
       { signal: controller.signal },
     );
     const data = await res.json();
@@ -550,7 +573,7 @@ function armTvKeyboardSearch() {
   if (isMobileClient || !tvTypeCatcher) return;
   if (!unlockOverlay.classList.contains('hidden')) return;
   if (!extModal.classList.contains('hidden')) return;
-  if (popoverOpen || searchPopoverOpen) return;
+  if (popoverOpen || searchPopoverOpen || queuePopoverOpen) return;
   try {
     tvTypeCatcher.focus({ preventScroll: true });
   } catch {
@@ -579,12 +602,124 @@ function flushTypeCatcher() {
   scheduleTvTypeahead();
 }
 
+function renderTvQueuePopover() {
+  const count = queuedSongs.length;
+  if (tvQueueBadge) {
+    tvQueueBadge.textContent = String(count);
+    tvQueueBadge.classList.toggle('has-items', count > 0);
+  }
+  if (tvQueueCountLabel) {
+    tvQueueCountLabel.textContent = `${count} เพลง`;
+  }
+  if (!tvQueueNow || !tvQueueList) return;
+
+  const song = roomData?.currentSong || null;
+  if (song) {
+    tvQueueNow.innerHTML = '';
+    if (song.thumbnail) {
+      const img = document.createElement('img');
+      img.className = 'tv-queue-thumb';
+      img.src = song.thumbnail;
+      img.alt = '';
+      tvQueueNow.appendChild(img);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'tv-queue-meta';
+    const label = document.createElement('div');
+    label.className = 'tv-queue-now-label';
+    label.textContent = 'กำลังเล่น';
+    const title = document.createElement('div');
+    title.className = 'tv-queue-title';
+    title.textContent = song.title || song.videoId;
+    meta.append(label, title);
+    tvQueueNow.appendChild(meta);
+    tvQueueNow.classList.remove('hidden');
+  } else {
+    tvQueueNow.innerHTML = '';
+    tvQueueNow.classList.add('hidden');
+  }
+
+  tvQueueList.innerHTML = '';
+  if (count === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'tv-search-empty';
+    empty.textContent = 'ยังไม่มีเพลงในคิว';
+    tvQueueList.appendChild(empty);
+    return;
+  }
+
+  queuedSongs.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'tv-queue-item';
+    if (item.thumbnail) {
+      const img = document.createElement('img');
+      img.className = 'tv-queue-thumb';
+      img.src = item.thumbnail;
+      img.alt = '';
+      img.loading = 'lazy';
+      row.appendChild(img);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'tv-queue-meta';
+    const title = document.createElement('div');
+    title.className = 'tv-queue-title';
+    title.textContent = `${idx + 1}. ${item.title}`;
+    const sub = document.createElement('div');
+    sub.className = 'tv-queue-sub';
+    sub.textContent = [item.channel, item.durationText, item.requestedBy].filter(Boolean).join(' · ');
+    meta.append(title, sub);
+    row.appendChild(meta);
+
+    if (currentUser && isValidRoomId(roomId)) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'tv-queue-del-btn';
+      delBtn.title = 'ลบออกจากคิว';
+      delBtn.setAttribute('aria-label', 'ลบออกจากคิว');
+      delBtn.innerHTML = SVG_TRASH;
+      delBtn.addEventListener('click', async () => {
+        const prev = queuedSongs;
+        queuedSongs = queuedSongs.filter((s) => s.id !== item.id);
+        renderTvQueuePopover();
+        try {
+          await removeQueueSong(roomId, item.id);
+          showCenterToast('ลบออกจากคิวแล้ว', '', 1200);
+        } catch {
+          queuedSongs = prev;
+          renderTvQueuePopover();
+          showCenterToast('ลบเพลงไม่สำเร็จ', '', 1400);
+        }
+      });
+      row.appendChild(delBtn);
+    }
+
+    tvQueueList.appendChild(row);
+  });
+}
+
+function setQueuePopoverOpen(next) {
+  queuePopoverOpen = Boolean(next);
+  tvQueuePopover?.classList.toggle('hidden', !queuePopoverOpen);
+  btnTvQueue?.setAttribute('aria-expanded', String(queuePopoverOpen));
+  if (queuePopoverOpen) {
+    if (popoverOpen) setPopoverOpen(false);
+    if (searchPopoverOpen) setSearchPopoverOpen(false);
+    renderTvQueuePopover();
+    topHud.classList.remove('faded');
+    if (hudFadeTimer) clearTimeout(hudFadeTimer);
+  } else {
+    wakeHud();
+    armTvKeyboardSearch();
+  }
+}
+
 function setSearchPopoverOpen(next, { deferFocus = true } = {}) {
   searchPopoverOpen = Boolean(next);
   tvSearchPopover?.classList.toggle('hidden', !searchPopoverOpen);
   btnTvSearch?.setAttribute('aria-expanded', String(searchPopoverOpen));
   if (searchPopoverOpen) {
     if (popoverOpen) setPopoverOpen(false);
+    if (queuePopoverOpen) setQueuePopoverOpen(false);
     topHud.classList.remove('faded');
     if (hudFadeTimer) clearTimeout(hudFadeTimer);
     if (deferFocus) {
@@ -647,6 +782,7 @@ function setPopoverOpen(next) {
   btnKeyMenu.setAttribute('aria-expanded', String(popoverOpen));
   if (popoverOpen) {
     if (searchPopoverOpen) setSearchPopoverOpen(false);
+    if (queuePopoverOpen) setQueuePopoverOpen(false);
     topHud.classList.remove('faded');
     if (hudFadeTimer) clearTimeout(hudFadeTimer);
     renderKeyControls(clampPitch(roomData?.playback?.pitchSemitones), isBridgeEffective());
@@ -918,6 +1054,7 @@ function applyRoomState(state) {
     nextTicker.classList.add('hidden');
   }
   updateUpNextBanner();
+  renderTvQueuePopover();
 
   if (!song) {
     if (loadedQueueId !== null && ytReady && ytPlayer) {
@@ -1079,6 +1216,7 @@ async function attachRoom(id) {
 
   queueUnsub = await subscribeQueue(id, ({ queued }) => {
     queuedSongs = queued;
+    renderTvQueuePopover();
     if (roomData) applyRoomState(roomData);
   });
 }
@@ -1192,6 +1330,12 @@ tvSearchInput?.addEventListener('search', () => {
   if (!tvSearchInput.value.trim()) clearTvSearch();
 });
 
+btnTvQueue?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setQueuePopoverOpen(!queuePopoverOpen);
+});
+btnTvQueueClose?.addEventListener('click', () => setQueuePopoverOpen(false));
+
 btnKeyMenu.addEventListener('click', (e) => {
   e.stopPropagation();
   setPopoverOpen(!popoverOpen);
@@ -1215,6 +1359,9 @@ document.addEventListener('click', (e) => {
   }
   if (searchPopoverOpen && tvSearchPopover && !tvSearchPopover.contains(e.target) && !btnTvSearch?.contains(e.target)) {
     setSearchPopoverOpen(false);
+  }
+  if (queuePopoverOpen && tvQueuePopover && !tvQueuePopover.contains(e.target) && !btnTvQueue?.contains(e.target)) {
+    setQueuePopoverOpen(false);
   }
   if (
     !e.target.closest('a, button, input, textarea, select, .tv-code-chip, [role="dialog"]')
@@ -1262,6 +1409,10 @@ window.addEventListener('keydown', (event) => {
     }
     if (searchPopoverOpen) {
       setSearchPopoverOpen(false);
+      return;
+    }
+    if (queuePopoverOpen) {
+      setQueuePopoverOpen(false);
       return;
     }
     if (popoverOpen) {

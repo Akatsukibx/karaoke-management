@@ -8,7 +8,6 @@ import {
   advanceRoomSong,
   updateRoomPlayback,
   removeQueueSong,
-  bumpQueueSongToTop,
   reorderQueueSongs,
   authFetch,
   isValidRoomId,
@@ -390,10 +389,21 @@ function renderRoom() {
   btnMute.innerHTML = isMuted || volume === 0 ? SVG_MUTE : SVG_VOL;
 }
 
-function updateQueueNumbering() {
+function updateQueueNumbering(orderIds = null) {
   const rows = [...queueList.querySelectorAll('.song-item[data-id]')];
-  rows.forEach((row, idx) => {
-    const titleEl = row.querySelector('.song-title');
+  if (!orderIds) {
+    rows.forEach((row, idx) => {
+      const titleEl = row.querySelector('.song-title');
+      if (titleEl && row.dataset.rawTitle !== undefined) {
+        titleEl.textContent = `${idx + 1}. ${row.dataset.rawTitle}`;
+      }
+    });
+    return;
+  }
+  const byId = new Map(rows.map((r) => [r.dataset.id, r]));
+  orderIds.forEach((id, idx) => {
+    const row = byId.get(id);
+    const titleEl = row?.querySelector('.song-title');
     if (titleEl && row.dataset.rawTitle !== undefined) {
       titleEl.textContent = `${idx + 1}. ${row.dataset.rawTitle}`;
     }
@@ -402,99 +412,126 @@ function updateQueueNumbering() {
 
 function attachQueueDrag(handle, row) {
   handle.addEventListener('pointerdown', (e) => {
-    if (queuedSongs.length <= 1) return;
+    if (queuedSongs.length <= 1 || isDraggingQueue) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
 
-    try {
-      handle.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore pointer capture errors
-    }
+    const items = [...queueList.querySelectorAll('.song-item[data-id]')];
+    const startIdx = items.indexOf(row);
+    if (startIdx < 0 || items.length <= 1) return;
 
+    const rects = items.map((el) => el.getBoundingClientRect());
+    const midpoints = rects.map((r) => r.top + r.height / 2);
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+    const prevOrder = items.map((el) => el.dataset.id);
+    const minDy = rects[0].top - rects[startIdx].top - 12;
+    const maxDy = rects[rects.length - 1].bottom - rects[startIdx].bottom + 12;
+    const dragSpan = rects[startIdx].height + 8;
+
+    let targetIdx = startIdx;
+    let moved = false;
     isDraggingQueue = true;
     pendingListsRender = false;
-    let lastPointerY = e.clientY;
-    let offsetY = 0;
-    const prevOrder = queuedSongs.map((s) => s.id);
+
     row.classList.add('dragging');
-    row.style.transform = 'translateY(0px)';
+    row.style.transform = 'translate3d(0, 0, 0) scale(1.015)';
+    items.forEach((el, i) => {
+      if (i !== startIdx) el.classList.add('drag-sibling');
+    });
+
+    const preventScroll = (ev) => {
+      if (isDraggingQueue) ev.preventDefault();
+    };
+
+    const applySiblingShifts = (nextTargetIdx) => {
+      items.forEach((el, i) => {
+        if (i === startIdx) return;
+        let shift = 0;
+        if (nextTargetIdx > startIdx && i > startIdx && i <= nextTargetIdx) {
+          shift = -dragSpan;
+        } else if (nextTargetIdx < startIdx && i >= nextTargetIdx && i < startIdx) {
+          shift = dragSpan;
+        }
+        el.style.transform = shift ? `translate3d(0, ${shift}px, 0)` : '';
+      });
+      const previewOrder = prevOrder.slice();
+      const [movedId] = previewOrder.splice(startIdx, 1);
+      previewOrder.splice(nextTargetIdx, 0, movedId);
+      updateQueueNumbering(previewOrder);
+    };
 
     const onMove = (ev) => {
       if (!isDraggingQueue) return;
+      if (ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
       ev.preventDefault();
-      const dy = ev.clientY - lastPointerY;
-      lastPointerY = ev.clientY;
-      offsetY += dy;
-      row.style.transform = `translateY(${offsetY}px)`;
+      moved = true;
 
-      const rowRect = row.getBoundingClientRect();
-      const rowCenter = rowRect.top + rowRect.height / 2;
+      const rawDy = ev.clientY - startY;
+      const dy = Math.max(minDy, Math.min(maxDy, rawDy));
+      row.style.transform = `translate3d(0, ${dy}px, 0) scale(1.015)`;
 
-      const prev = row.previousElementSibling;
-      if (prev && prev.matches('.song-item[data-id]')) {
-        const prevRect = prev.getBoundingClientRect();
-        const prevCenter = prevRect.top + prevRect.height / 2;
-        if (rowCenter < prevCenter) {
-          const shift = rowRect.top - prevRect.top;
-          queueList.insertBefore(row, prev);
-          offsetY += shift;
-          row.style.transform = `translateY(${offsetY}px)`;
-          updateQueueNumbering();
-          return;
+      const curCenter = midpoints[startIdx] + dy;
+      let nextTargetIdx = startIdx;
+      if (dy > 0) {
+        for (let i = startIdx + 1; i < midpoints.length; i++) {
+          if (curCenter > midpoints[i]) nextTargetIdx = i;
+        }
+      } else if (dy < 0) {
+        for (let i = startIdx - 1; i >= 0; i--) {
+          if (curCenter < midpoints[i]) nextTargetIdx = i;
         }
       }
 
-      const next = row.nextElementSibling;
-      if (next && next.matches('.song-item[data-id]')) {
-        const nextRect = next.getBoundingClientRect();
-        const nextCenter = nextRect.top + nextRect.height / 2;
-        if (rowCenter > nextCenter) {
-          const shift = nextRect.bottom - rowRect.bottom;
-          queueList.insertBefore(next, row);
-          offsetY -= shift;
-          row.style.transform = `translateY(${offsetY}px)`;
-          updateQueueNumbering();
-        }
+      if (nextTargetIdx !== targetIdx) {
+        targetIdx = nextTargetIdx;
+        applySiblingShifts(targetIdx);
       }
     };
 
-    const onEnd = async () => {
-      handle.removeEventListener('pointermove', onMove);
-      handle.removeEventListener('pointerup', onEnd);
-      handle.removeEventListener('pointercancel', onEnd);
-      try {
-        handle.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release errors
-      }
-      row.style.transform = '';
-      row.classList.remove('dragging');
+    const onEnd = async (ev) => {
+      if (ev && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('touchmove', preventScroll);
+
+      items.forEach((el) => {
+        el.style.transform = '';
+        el.classList.remove('dragging', 'drag-sibling');
+      });
       isDraggingQueue = false;
 
-      const newIds = [...queueList.querySelectorAll('.song-item[data-id]')].map((el) => el.dataset.id);
-      const changed = newIds.length === prevOrder.length && newIds.some((id, i) => id !== prevOrder[i]);
-      if (changed) {
-        const byId = new Map(queuedSongs.map((s) => [s.id, s]));
-        queuedSongs = newIds.map((id) => byId.get(id)).filter(Boolean);
+      if (moved && targetIdx !== startIdx) {
+        const prevQueue = queuedSongs.slice();
+        const nextQueue = queuedSongs.slice();
+        const [movedSong] = nextQueue.splice(startIdx, 1);
+        nextQueue.splice(targetIdx, 0, movedSong);
+        queuedSongs = nextQueue;
+        const newIds = nextQueue.map((s) => s.id);
         pendingListsRender = false;
         renderLists();
         try {
           await reorderQueueSongs(roomId, newIds);
           showToast('จัดลำดับคิวแล้ว', 'success');
         } catch {
+          queuedSongs = prevQueue;
+          renderLists();
           showToast('จัดลำดับไม่สำเร็จ', 'error');
         }
       } else if (pendingListsRender) {
         pendingListsRender = false;
         renderLists();
+      } else {
+        updateQueueNumbering();
       }
     };
 
-    handle.addEventListener('pointermove', onMove, { passive: false });
-    handle.addEventListener('pointerup', onEnd);
-    handle.addEventListener('pointercancel', onEnd);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('touchmove', preventScroll, { passive: false });
   });
 }
 
@@ -511,6 +548,12 @@ function renderLists() {
     empty.textContent = 'คิวว่าง';
     queueList.appendChild(empty);
   } else {
+    if (queuedSongs.length > 1) {
+      const hint = document.createElement('div');
+      hint.className = 'queue-drag-hint';
+      hint.textContent = 'ลากแถบด้านซ้ายขึ้น-ลงเพื่อจัดลำดับ';
+      queueList.appendChild(hint);
+    }
     queuedSongs.forEach((item, idx) => {
       const row = document.createElement('div');
       row.className = 'song-item';
@@ -521,7 +564,7 @@ function renderLists() {
       handle.type = 'button';
       handle.className = 'drag-handle';
       handle.setAttribute('aria-label', 'ลากเพื่อจัดลำดับ');
-      handle.title = 'ลากเพื่อจัดลำดับ';
+      handle.title = 'ลากขึ้น-ลงเพื่อจัดลำดับ';
       handle.disabled = queuedSongs.length <= 1;
       handle.innerHTML = SVG_GRIP;
       attachQueueDrag(handle, row);
@@ -541,18 +584,7 @@ function renderLists() {
       sub.className = 'song-sub';
       sub.textContent = [item.channel, item.durationText, item.requestedBy].filter(Boolean).join(' · ');
 
-      const actions = document.createElement('div');
-      actions.className = 'song-actions';
-      if (idx > 0) {
-        const upBtn = document.createElement('button');
-        upBtn.className = 'mini-btn';
-        upBtn.type = 'button';
-        upBtn.textContent = 'ขึ้นบน';
-        upBtn.addEventListener('click', () => bumpQueueSongToTop(roomId, item.id, queuedSongs).catch(() => {}));
-        actions.appendChild(upBtn);
-      }
-
-      meta.append(title, sub, actions);
+      meta.append(title, sub);
       row.append(handle, img, meta);
 
       if (currentUser) {

@@ -4,6 +4,8 @@ import {
   buildSearchQuery,
   pickBestKaraokeResult,
   parseYoutubeSuggestions,
+  isVerifiedKaraokeItem,
+  matchesQueryForKaraoke,
   createYoutubeSearcher,
 } from '../server/youtube-search.js';
 
@@ -103,4 +105,63 @@ test('createYoutubeSearcher.suggest caches results and returns empty list on err
     },
   });
   assert.deepEqual(await failing.suggest('ซ่อน', { limit: 5 }), { query: 'ซ่อน', items: [] });
+});
+
+test('isVerifiedKaraokeItem and matchesQueryForKaraoke filter out MV and unrelated fallbacks', () => {
+  assert.equal(isVerifiedKaraokeItem({ videoId: 'kar0000001', title: 'ซ่อนกลิ่น - คาราโอเกะ', channel: 'X', durationSec: 240 }), true);
+  assert.equal(isVerifiedKaraokeItem({ videoId: 'kar0000002', title: 'Fix You (Instrumental)', channel: 'Band', durationSec: 290 }), true);
+  assert.equal(isVerifiedKaraokeItem({ videoId: 'kar0000003', title: 'เพลงทดสอบ', channel: 'Sing King Karaoke', durationSec: 210 }), true);
+  assert.equal(isVerifiedKaraokeItem({ videoId: 'mv00000001', title: 'ซ่อนกลิ่น - PALMY Official MV', channel: 'GMM', durationSec: 250 }), false);
+  assert.equal(isVerifiedKaraokeItem({ videoId: 'shrt000001', title: 'ซ่อนกลิ่น คาราโอเกะ #shorts', channel: 'A', durationSec: 30 }), false);
+
+  assert.equal(matchesQueryForKaraoke({ title: 'ซ่อนกลิ่น - ปาล์มมี่ คาราโอเกะ', channel: 'ThaiK' }, 'ซ่อนกลิ่น'), true);
+  assert.equal(matchesQueryForKaraoke({ title: 'Fix You Karaoke Version', channel: 'Sing King' }, 'fix you'), true);
+  assert.equal(matchesQueryForKaraoke({ title: 'รวมเพลงลูกทุ่ง คาราโอเกะ ยอดฮิต', channel: 'KTV' }, 'เพลงอินดี้ลึกลับ999'), false);
+});
+
+test('createYoutubeSearcher strictKaraoke runs multi-pass verification and sets noKaraokeVersion when absent', async () => {
+  const seen = [];
+  const searcher = createYoutubeSearcher({
+    ytSearchFn: async (query) => {
+      seen.push(query);
+      if (query === 'เพลงอังกฤษลับ คาราโอเกะ') {
+        return {
+          videos: [
+            { videoId: 'mvOnly0001', title: 'เพลงอังกฤษลับ Official MV', author: { name: 'Label' }, seconds: 240 },
+          ],
+        };
+      }
+      if (query === 'เพลงอังกฤษลับ karaoke') {
+        return { videos: [] };
+      }
+      if (query === 'เพลงอังกฤษลับ instrumental') {
+        return {
+          videos: [
+            { videoId: 'instOk0001', title: 'เพลงอังกฤษลับ (Instrumental)', author: { name: 'Backing' }, seconds: 215 },
+          ],
+        };
+      }
+      if (query.startsWith('ไม่มีจริงxyz')) {
+        return {
+          videos: [
+            { videoId: 'wrong00001', title: 'รวมเพลงฮิต คาราโอเกะ', author: { name: 'Karaoke' }, seconds: 200 },
+            { videoId: 'mvOnly0002', title: 'ไม่มีจริงxyz Official Video', author: { name: 'Label' }, seconds: 220 },
+          ],
+        };
+      }
+      return { videos: [] };
+    },
+  });
+
+  const found = await searcher.search('เพลงอังกฤษลับ', { filterMode: 'karaoke', strictKaraoke: true });
+  assert.equal(found.strictKaraoke, true);
+  assert.equal(found.noKaraokeVersion, false);
+  assert.equal(found.items.length, 1);
+  assert.equal(found.items[0].videoId, 'instOk0001');
+  assert.deepEqual(seen, ['เพลงอังกฤษลับ คาราโอเกะ', 'เพลงอังกฤษลับ karaoke', 'เพลงอังกฤษลับ instrumental']);
+
+  const empty = await searcher.search('ไม่มีจริงxyz', { filterMode: 'karaoke', strictKaraoke: true });
+  assert.equal(empty.strictKaraoke, true);
+  assert.equal(empty.noKaraokeVersion, true);
+  assert.equal(empty.items.length, 0);
 });

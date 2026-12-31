@@ -84,6 +84,18 @@
         </svg>
         <span>เพิ่มเพลง</span>
       </button>
+      <button id="btn-tv-queue" class="tv-hud-pill-btn" type="button" aria-expanded="false" aria-controls="tv-queue-popover" title="ดูคิวเพลง">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="8" y1="6" x2="21" y2="6"/>
+          <line x1="8" y1="12" x2="21" y2="12"/>
+          <line x1="8" y1="18" x2="21" y2="18"/>
+          <line x1="3" y1="6" x2="3.01" y2="6"/>
+          <line x1="3" y1="12" x2="3.01" y2="12"/>
+          <line x1="3" y1="18" x2="3.01" y2="18"/>
+        </svg>
+        <span>คิว</span>
+        <span id="tv-queue-badge" class="tv-queue-badge">0</span>
+      </button>
       <button id="btn-key-menu" class="key-trigger-btn" type="button" aria-expanded="false" aria-controls="tv-key-popover">
         <span id="key-live-dot" class="status-dot"></span>
         <span id="key-badge-text">คีย์ 0</span>
@@ -167,6 +179,19 @@
     </form>
     <div id="tv-suggest-list" class="tv-suggest-list hidden" role="listbox" aria-label="คำแนะนำชื่อเพลง"></div>
     <div id="tv-search-results" class="tv-search-results hidden"></div>
+  </div>
+
+  <!-- In-page Queue Viewer Popover -->
+  <div id="tv-queue-popover" class="tv-queue-popover hidden" role="dialog" aria-label="รายการเพลงในคิว">
+    <div class="tv-search-head">
+      <div class="tv-search-head-title">
+        <span>คิวเพลง</span>
+        <span id="tv-queue-count-label" class="tv-queue-count-label">0 เพลง</span>
+      </div>
+      <button id="btn-tv-queue-close" class="popover-reset" type="button" aria-label="ปิด">ปิด</button>
+    </div>
+    <div id="tv-queue-now" class="tv-queue-now hidden"></div>
+    <div id="tv-queue-list" class="tv-queue-list"></div>
   </div>
 
   <!-- Compact Floating Pill when key shifted & bridge inactive -->

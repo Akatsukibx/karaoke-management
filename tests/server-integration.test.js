@@ -5,13 +5,17 @@ import { createYoutubeSearcher } from '../server/youtube-search.js';
 
 test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, quick-pick, QR, and static assets', async () => {
   const searcher = {
-    async search(query, { filterMode, pitch }) {
+    async search(query, { filterMode, pitch, strictKaraoke }) {
+      if (strictKaraoke && query === 'เพลงไม่มีคาราโอเกะ') {
+        return { query: `${query} คาราโอเกะ`, items: [], strictKaraoke: true, noKaraokeVersion: true };
+      }
       return {
-        query: `${query} (${filterMode}:${pitch})`,
+        query: `${query} (${filterMode}:${pitch}${strictKaraoke ? ':strict' : ''})`,
         items: [
           { videoId: 'short00001', title: 'short teaser', channel: 'X', durationText: '0:30', durationSec: 30, thumbnail: '' },
           { videoId: 'songAAA001', title: `${query} คาราโอเกะ`, channel: 'ThaiKaraoke', durationText: '4:00', durationSec: 240, thumbnail: 'https://i.ytimg.com/vi/songAAA001/hqdefault.jpg' },
         ],
+        ...(strictKaraoke ? { strictKaraoke: true, noKaraokeVersion: false } : {}),
       };
     },
     async suggest(query) {
@@ -73,6 +77,20 @@ test('Cloud Run HTTP API verifies Firebase Bearer tokens, short routes, search, 
     }).then((r) => r.json());
     assert.equal(searchRes.items.length, 2);
     assert.match(searchRes.query, /key:-2/);
+
+    const strictOk = await fetch(`${baseUrl}/api/search?q=${encodeURIComponent('ซ่อนกลิ่น')}&mode=karaoke&strict=1`, {
+      headers: { Authorization: 'Bearer valid-id-token' },
+    }).then((r) => r.json());
+    assert.equal(strictOk.strictKaraoke, true);
+    assert.equal(strictOk.noKaraokeVersion, false);
+    assert.match(strictOk.query, /:strict/);
+
+    const strictEmpty = await fetch(`${baseUrl}/api/search?q=${encodeURIComponent('เพลงไม่มีคาราโอเกะ')}&mode=karaoke&strict=1`, {
+      headers: { Authorization: 'Bearer valid-id-token' },
+    }).then((r) => r.json());
+    assert.equal(strictEmpty.strictKaraoke, true);
+    assert.equal(strictEmpty.noKaraokeVersion, true);
+    assert.equal(strictEmpty.items.length, 0);
 
     const suggestRes = await fetch(`${baseUrl}/api/suggest?q=${encodeURIComponent('ซ่อน')}`, {
       headers: { Authorization: 'Bearer valid-id-token' },

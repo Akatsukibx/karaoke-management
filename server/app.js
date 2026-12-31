@@ -71,11 +71,12 @@ export function createKaraokeServer({ config, searcher, verifyTokenFn = null }) 
     const q = String(req.query.q || '').trim();
     const mode = String(req.query.mode || 'karaoke');
     const pitch = Number(req.query.pitch || 0);
+    const strictKaraoke = req.query.strict === '1' || req.query.strict === 'true';
     if (!q) {
-      return res.json({ query: '', items: [] });
+      return res.json(strictKaraoke ? { query: '', items: [], strictKaraoke: true, noKaraokeVersion: false } : { query: '', items: [] });
     }
     try {
-      const result = await searcher.search(q, { filterMode: mode, pitch, limit: 12 });
+      const result = await searcher.search(q, { filterMode: mode, pitch, limit: 12, strictKaraoke });
       return res.json(result);
     } catch (err) {
       return res.status(502).json({
