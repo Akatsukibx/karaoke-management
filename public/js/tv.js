@@ -374,7 +374,7 @@ function renderTvSuggestions(items) {
     tvSuggestList.classList.add('hidden');
     return;
   }
-  for (const text of items.slice(0, 5)) {
+  for (const text of items.slice(0, 3)) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'tv-suggest-item';
@@ -384,12 +384,13 @@ function renderTvSuggestions(items) {
     span.textContent = text;
     btn.appendChild(span);
     btn.addEventListener('click', () => {
+      tvSuggestList.querySelectorAll('.tv-suggest-item.active').forEach((el) => el.classList.remove('active'));
+      btn.classList.add('active');
       tvSearchInput.value = text;
       if (tvLiveSearchTimer) {
         clearTimeout(tvLiveSearchTimer);
         tvLiveSearchTimer = null;
       }
-      clearTvSuggestions();
       runTvSearch(text);
     });
     tvSuggestList.appendChild(btn);
@@ -490,7 +491,6 @@ async function runTvSearch(overrideQuery = null, { live = false } = {}) {
   const mySeq = ++tvSearchSeq;
 
   if (!live) {
-    clearTvSuggestions();
     if (btnTvSearchSubmit) btnTvSearchSubmit.disabled = true;
   }
   if (tvSearchResults && (!live || tvSearchResults.classList.contains('hidden') || !tvSearchResults.children.length)) {
@@ -1322,7 +1322,6 @@ tvSearchForm?.addEventListener('submit', (e) => {
     clearTimeout(tvLiveSearchTimer);
     tvLiveSearchTimer = null;
   }
-  clearTvSuggestions();
   runTvSearch();
 });
 tvSearchInput?.addEventListener('input', scheduleTvTypeahead);

@@ -165,3 +165,21 @@ test('createYoutubeSearcher strictKaraoke runs multi-pass verification and sets 
   assert.equal(empty.noKaraokeVersion, true);
   assert.equal(empty.items.length, 0);
 });
+
+test('strictKaraoke strips mv and lyrics words from clicked suggestions', async () => {
+  const seen = [];
+  const searcher = createYoutubeSearcher({
+    ytSearchFn: async (query) => {
+      seen.push(query);
+      return {
+        videos: [
+          { videoId: 'karMv00001', title: 'ปล่อยน้ำใส่นาน้อง - คาราโอเกะ', author: { name: 'ThaiK' }, seconds: 230 },
+        ],
+      };
+    },
+  });
+  const res = await searcher.search('ปล่อยน้ำใส่นาน้อง mv เนื้อเพลง', { filterMode: 'karaoke', strictKaraoke: true });
+  assert.equal(seen[0], 'ปล่อยน้ำใส่นาน้อง คาราโอเกะ');
+  assert.equal(res.noKaraokeVersion, false);
+  assert.equal(res.items[0].videoId, 'karMv00001');
+});

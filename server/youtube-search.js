@@ -19,7 +19,7 @@ function formatDuration(sec) {
 
 export function stripKaraokeTerms(rawQuery) {
   return String(rawQuery || '')
-    .replace(/คาราโอเกะ|karaoke|backing\s*track|instrumental|off\s*vocal|minus\s*one|no\s*vocal|ตัดเสียงร้อง|ไม่มีเสียงร้อง|คีย์ผู้หญิง|คีย์ผู้ชาย|คีย์หญิง|คีย์ชาย|คีย์|\bkey\b|\bsong\b/gi, ' ')
+    .replace(/คาราโอเกะ|karaoke|backing\s*track|instrumental|off\s*vocal|minus\s*one|no\s*vocal|ตัดเสียงร้อง|ไม่มีเสียงร้อง|คีย์ผู้หญิง|คีย์ผู้ชาย|คีย์หญิง|คีย์ชาย|คีย์|\bkey\b|\bsong\b|\bofficial\b|\bmusic\s*video\b|\bmv\b|\blyrics?\b|\baudio\b|เนื้อเพลง|ผู้หญิง|ผู้ชาย/gi, ' ')
     .replace(/[()[\]{}"'.,!?/\\|_+-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -226,7 +226,7 @@ export function createYoutubeSearcher({
         result = { query, items };
       } else {
         const core = stripKaraokeTerms(rawQuery) || String(rawQuery || '').trim();
-        const pass1Query = buildSearchQuery(rawQuery, 'karaoke', 0);
+        const pass1Query = buildSearchQuery(core, 'karaoke', 0);
         const pass2Query = `${core} karaoke`;
         const pass3Query = `${core} instrumental`;
 

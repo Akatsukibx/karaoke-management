@@ -164,14 +164,23 @@ body.remote-body a {
 }
 
 .suggest-item:hover,
-.suggest-item:active {
+.suggest-item:active,
+.suggest-item.active {
   background: var(--surface-2);
   color: var(--text);
+}
+
+.suggest-item.active {
+  font-weight: 500;
 }
 
 .suggest-item svg {
   color: var(--text-muted);
   flex-shrink: 0;
+}
+
+.suggest-item.active svg {
+  color: var(--accent-warm);
 }
 
 .suggest-item span {

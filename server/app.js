@@ -92,7 +92,7 @@ export function createKaraokeServer({ config, searcher, verifyTokenFn = null }) 
       return res.json({ query: q, items: [] });
     }
     try {
-      const result = await searcher.suggest(q, { limit: 5 });
+      const result = await searcher.suggest(q, { limit: 3 });
       return res.json(result);
     } catch {
       return res.json({ query: q, items: [] });

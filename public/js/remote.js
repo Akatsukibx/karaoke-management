@@ -164,7 +164,7 @@ function renderSuggestions(items) {
     suggestList.classList.add('hidden');
     return;
   }
-  for (const text of items.slice(0, 5)) {
+  for (const text of items.slice(0, 3)) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'suggest-item';
@@ -174,12 +174,13 @@ function renderSuggestions(items) {
     span.textContent = text;
     btn.appendChild(span);
     btn.addEventListener('click', () => {
+      suggestList.querySelectorAll('.suggest-item.active').forEach((el) => el.classList.remove('active'));
+      btn.classList.add('active');
       searchInput.value = text;
       if (liveSearchTimer) {
         clearTimeout(liveSearchTimer);
         liveSearchTimer = null;
       }
-      clearSuggestions();
       searchInput.blur();
       runSearch(text);
     });
@@ -705,7 +706,6 @@ async function runSearch(overrideQuery = null, overrideMode = null, pitch = 0, {
   const mySeq = ++searchSeq;
 
   if (!live) {
-    clearSuggestions();
     btnSearch.disabled = true;
     btnSearch.textContent = '...';
   }
@@ -866,7 +866,6 @@ searchForm.addEventListener('submit', (e) => {
     clearTimeout(liveSearchTimer);
     liveSearchTimer = null;
   }
-  clearSuggestions();
   searchInput.blur();
   runSearch();
 });
@@ -882,7 +881,6 @@ filterPills.forEach((pill) => {
     pill.classList.add('active');
     filterMode = pill.dataset.mode || 'karaoke';
     lastSearchedKey = '';
-    clearSuggestions();
     if (searchInput.value.trim()) runSearch();
     else clearSearchResults();
   });
