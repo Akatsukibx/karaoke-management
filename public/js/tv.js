@@ -5,12 +5,15 @@ import {
   joinRoom,
   subscribeRoom,
   subscribeQueue,
+  addSongToRoom,
   advanceRoomSong,
   updateRoomPlayback,
   authFetch,
   isValidRoomId,
   extractRoomIdFromLocation,
 } from './firebase-client.js';
+
+const SVG_SEARCH_SM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
 const idleSection = document.getElementById('tv-idle');
 const idleRoomCode = document.getElementById('idle-room-code');
@@ -41,6 +44,7 @@ const btnErrorOpenYt = document.getElementById('btn-error-open-yt');
 const topHud = document.getElementById('tv-top-hud');
 const hudPlayDot = document.getElementById('hud-play-dot');
 const hudTitle = document.getElementById('hud-title');
+const btnTvSearch = document.getElementById('btn-tv-search');
 const btnKeyMenu = document.getElementById('btn-key-menu');
 const keyLiveDot = document.getElementById('key-live-dot');
 const keyBadgeText = document.getElementById('key-badge-text');
@@ -61,6 +65,14 @@ const btnModeShare = document.getElementById('btn-mode-share');
 const popoverGestureHint = document.getElementById('popover-gesture-hint');
 const popoverBridgeLink = document.getElementById('popover-bridge-link');
 
+const tvSearchPopover = document.getElementById('tv-search-popover');
+const btnTvSearchClose = document.getElementById('btn-tv-search-close');
+const tvSearchForm = document.getElementById('tv-search-form');
+const tvSearchInput = document.getElementById('tv-search-input');
+const btnTvSearchSubmit = document.getElementById('btn-tv-search-submit');
+const tvSuggestList = document.getElementById('tv-suggest-list');
+const tvSearchResults = document.getElementById('tv-search-results');
+
 const bridgePill = document.getElementById('tv-bridge-pill');
 const bridgePillText = document.getElementById('bridge-pill-text');
 const btnPillExt = document.getElementById('btn-pill-ext');
@@ -72,6 +84,11 @@ const btnExtUseShare = document.getElementById('btn-ext-use-share');
 const btnExtModalClose = document.getElementById('btn-ext-modal-close');
 const btnCopyExtUrl = document.getElementById('btn-copy-ext-url');
 
+const tvUpNext = document.getElementById('tv-up-next');
+const tvUpNextThumb = document.getElementById('tv-up-next-thumb');
+const tvUpNextEta = document.getElementById('tv-up-next-eta');
+const tvUpNextTitle = document.getElementById('tv-up-next-title');
+const tvUpNextSub = document.getElementById('tv-up-next-sub');
 const nextTicker = document.getElementById('tv-next-ticker');
 const nextText = document.getElementById('tv-next-text');
 const qrCorner = document.getElementById('tv-qr-corner');
@@ -101,6 +118,16 @@ let unlockedAt = 0;
 let staleResetCooldownUntil = 0;
 let unlocked = false;
 let popoverOpen = false;
+let searchPopoverOpen = false;
+let tvSuggestTimer = null;
+let tvLiveSearchTimer = null;
+let tvSuggestAbort = null;
+let tvSearchAbort = null;
+let tvSuggestSeq = 0;
+let tvSearchSeq = 0;
+let tvLastSearchedQuery = '';
+let upNextVisible = false;
+const UP_NEXT_THRESHOLD_SEC = 20;
 let ytPlayer = null;
 let ytReady = false;
 let ytReadyResolvers = [];
@@ -240,6 +267,7 @@ function createYtPlayer() {
             nextItem: queuedSongs[0] || null,
           }).catch(() => {});
         }
+        updateUpNextBanner();
       },
       onError: (event) => {
         const song = roomData?.currentSong;
@@ -284,20 +312,309 @@ function wakeHud() {
   topHud.classList.remove('faded');
   nextTicker.classList.remove('faded');
   if (hudFadeTimer) clearTimeout(hudFadeTimer);
-  if (!popoverOpen && roomData?.currentSong && roomData.playback?.isPlaying) {
+  if (!popoverOpen && !searchPopoverOpen && roomData?.currentSong && roomData.playback?.isPlaying) {
     hudFadeTimer = setTimeout(() => {
-      if (popoverOpen) return;
+      if (popoverOpen || searchPopoverOpen) return;
       topHud.classList.add('faded');
       nextTicker.classList.add('faded');
     }, 4500);
   }
 }
 
+function clearTvSuggestions() {
+  if (tvSuggestTimer) {
+    clearTimeout(tvSuggestTimer);
+    tvSuggestTimer = null;
+  }
+  tvSuggestAbort?.abort();
+  tvSuggestAbort = null;
+  tvSuggestSeq++;
+  if (tvSuggestList) {
+    tvSuggestList.innerHTML = '';
+    tvSuggestList.classList.add('hidden');
+  }
+}
+
+function clearTvSearch({ clearInput = false } = {}) {
+  clearTvSuggestions();
+  if (tvLiveSearchTimer) {
+    clearTimeout(tvLiveSearchTimer);
+    tvLiveSearchTimer = null;
+  }
+  tvSearchAbort?.abort();
+  tvSearchAbort = null;
+  tvSearchSeq++;
+  tvLastSearchedQuery = '';
+  if (tvSearchResults) {
+    tvSearchResults.innerHTML = '';
+    tvSearchResults.classList.add('hidden');
+  }
+  if (clearInput && tvSearchInput) {
+    tvSearchInput.value = '';
+  }
+}
+
+function renderTvSuggestions(items) {
+  if (!tvSuggestList) return;
+  tvSuggestList.innerHTML = '';
+  if (!items || items.length === 0) {
+    tvSuggestList.classList.add('hidden');
+    return;
+  }
+  for (const text of items.slice(0, 5)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tv-suggest-item';
+    btn.setAttribute('role', 'option');
+    btn.innerHTML = SVG_SEARCH_SM;
+    const span = document.createElement('span');
+    span.textContent = text;
+    btn.appendChild(span);
+    btn.addEventListener('click', () => {
+      tvSearchInput.value = text;
+      if (tvLiveSearchTimer) {
+        clearTimeout(tvLiveSearchTimer);
+        tvLiveSearchTimer = null;
+      }
+      clearTvSuggestions();
+      runTvSearch(text);
+    });
+    tvSuggestList.appendChild(btn);
+  }
+  tvSuggestList.classList.remove('hidden');
+}
+
+function renderTvSearchResults(items) {
+  if (!tvSearchResults) return;
+  tvSearchResults.innerHTML = '';
+  tvSearchResults.classList.remove('hidden');
+  if (!items || items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'tv-search-empty';
+    empty.textContent = 'ไม่พบเพลงคาราโอเกะ';
+    tvSearchResults.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'tv-search-item';
+
+    const img = document.createElement('img');
+    img.className = 'tv-search-thumb';
+    img.src = item.thumbnail;
+    img.alt = '';
+    img.loading = 'lazy';
+
+    const meta = document.createElement('div');
+    meta.className = 'tv-search-meta';
+    const title = document.createElement('div');
+    title.className = 'tv-search-title';
+    title.textContent = item.title;
+    const sub = document.createElement('div');
+    sub.className = 'tv-search-sub';
+    sub.textContent = [item.channel, item.durationText].filter(Boolean).join(' · ');
+    meta.append(title, sub);
+
+    const pill = document.createElement('span');
+    pill.className = 'tv-search-add-pill';
+    pill.textContent = '+ คิว';
+
+    row.append(img, meta, pill);
+    row.addEventListener('click', async () => {
+      if (!currentUser || !isValidRoomId(roomId)) {
+        showCenterToast('กรุณากดเริ่มใช้งานก่อน', '');
+        return;
+      }
+      row.disabled = true;
+      pill.textContent = '...';
+      try {
+        const { startedImmediately } = await addSongToRoom(
+          roomId,
+          currentUser,
+          item,
+          'queue',
+          queuedSongs,
+          roomData?.currentSong,
+          roomData,
+        );
+        clearTvSearch({ clearInput: true });
+        setSearchPopoverOpen(false);
+        showCenterToast(
+          startedImmediately ? 'กำลังเปิดเพลง' : 'เพิ่มเข้าคิวแล้ว',
+          String(item.title || '').slice(0, 44),
+          1800,
+        );
+      } catch {
+        row.disabled = false;
+        pill.textContent = '+ คิว';
+        showCenterToast('เพิ่มเพลงไม่สำเร็จ', '');
+      }
+    });
+    tvSearchResults.appendChild(row);
+  }
+}
+
+async function runTvSearch(overrideQuery = null, { live = false } = {}) {
+  const q = (overrideQuery ?? tvSearchInput?.value ?? '').trim();
+  if (!q) {
+    if (!live) tvSearchInput?.focus();
+    return;
+  }
+  if (!currentUser || !isValidRoomId(roomId)) {
+    if (!live) showCenterToast('กรุณากดเริ่มใช้งานก่อน', '');
+    return;
+  }
+  if (live && q === tvLastSearchedQuery) return;
+
+  tvSearchAbort?.abort();
+  const controller = new AbortController();
+  tvSearchAbort = controller;
+  const mySeq = ++tvSearchSeq;
+
+  if (!live) {
+    clearTvSuggestions();
+    if (btnTvSearchSubmit) btnTvSearchSubmit.disabled = true;
+  }
+  try {
+    // TV search is strictly karaoke-only
+    const res = await authFetch(
+      `/api/search?q=${encodeURIComponent(q)}&mode=karaoke&pitch=0`,
+      { signal: controller.signal },
+    );
+    const data = await res.json();
+    if (mySeq !== tvSearchSeq) return;
+    if (live && tvSearchInput.value.trim() !== q) return;
+    if (!res.ok) throw new Error(data.message || 'ค้นหาไม่สำเร็จ');
+    tvLastSearchedQuery = q;
+    renderTvSearchResults(data.items);
+  } catch (err) {
+    if (err?.name === 'AbortError' || mySeq !== tvSearchSeq) return;
+    if (!live) showCenterToast('ค้นหาไม่สำเร็จ', '');
+  } finally {
+    if (!live && mySeq === tvSearchSeq && btnTvSearchSubmit) {
+      btnTvSearchSubmit.disabled = false;
+    }
+    if (tvSearchAbort === controller) {
+      tvSearchAbort = null;
+    }
+  }
+}
+
+function scheduleTvTypeahead() {
+  const q = tvSearchInput.value.trim();
+  if (!q) {
+    clearTvSearch();
+    return;
+  }
+  if (tvSuggestTimer) {
+    clearTimeout(tvSuggestTimer);
+    tvSuggestTimer = null;
+  }
+  if (tvLiveSearchTimer) {
+    clearTimeout(tvLiveSearchTimer);
+    tvLiveSearchTimer = null;
+  }
+  if (!currentUser) return;
+
+  tvSuggestTimer = setTimeout(async () => {
+    tvSuggestAbort?.abort();
+    const controller = new AbortController();
+    tvSuggestAbort = controller;
+    const mySeq = ++tvSuggestSeq;
+    try {
+      const res = await authFetch(`/api/suggest?q=${encodeURIComponent(q)}`, { signal: controller.signal });
+      if (!res.ok || mySeq !== tvSuggestSeq || tvSearchInput.value.trim() !== q) return;
+      const data = await res.json();
+      if (mySeq !== tvSuggestSeq || tvSearchInput.value.trim() !== q) return;
+      renderTvSuggestions(data.items);
+    } catch {
+      // Ignore abort or suggestion network errors
+    } finally {
+      if (tvSuggestAbort === controller) {
+        tvSuggestAbort = null;
+      }
+    }
+  }, 160);
+
+  if (q.length >= 2) {
+    tvLiveSearchTimer = setTimeout(() => {
+      runTvSearch(q, { live: true });
+    }, 420);
+  }
+}
+
+function setSearchPopoverOpen(next) {
+  searchPopoverOpen = Boolean(next);
+  tvSearchPopover?.classList.toggle('hidden', !searchPopoverOpen);
+  btnTvSearch?.setAttribute('aria-expanded', String(searchPopoverOpen));
+  if (searchPopoverOpen) {
+    if (popoverOpen) setPopoverOpen(false);
+    topHud.classList.remove('faded');
+    if (hudFadeTimer) clearTimeout(hudFadeTimer);
+    setTimeout(() => tvSearchInput?.focus(), 20);
+  } else {
+    if (tvSuggestTimer) {
+      clearTimeout(tvSuggestTimer);
+      tvSuggestTimer = null;
+    }
+    if (tvLiveSearchTimer) {
+      clearTimeout(tvLiveSearchTimer);
+      tvLiveSearchTimer = null;
+    }
+    tvSuggestAbort?.abort();
+    tvSearchAbort?.abort();
+    wakeHud();
+  }
+}
+
+function updateUpNextBanner() {
+  const nextSong = queuedSongs[0] || null;
+  const canCheck = unlocked && ytReady && ytPlayer && roomData?.currentSong && nextSong;
+  if (!canCheck) {
+    upNextVisible = false;
+    tvUpNext?.classList.add('hidden');
+    nextTicker.classList.toggle('hidden', queuedSongs.length === 0 || !roomData?.currentSong);
+    return;
+  }
+
+  const duration = Number(ytPlayer.getDuration?.() || 0);
+  const currentTime = Number(ytPlayer.getCurrentTime?.() || 0);
+  const remaining = duration - currentTime;
+  const state = ytPlayer.getPlayerState?.();
+  const activeState = state === 1 || state === 2 || state === 3;
+  const show = duration > 5 && currentTime > 1 && remaining > 0 && remaining <= UP_NEXT_THRESHOLD_SEC && activeState;
+
+  if (show) {
+    upNextVisible = true;
+    tvUpNextEta.textContent = `ใน ${Math.ceil(remaining)} วิ`;
+    tvUpNextTitle.textContent = nextSong.title || nextSong.videoId;
+    tvUpNextSub.textContent = [nextSong.channel, nextSong.requestedBy ? `โดย ${nextSong.requestedBy}` : '']
+      .filter(Boolean)
+      .join(' · ');
+    if (nextSong.thumbnail) {
+      tvUpNextThumb.src = nextSong.thumbnail;
+      tvUpNextThumb.classList.remove('hidden');
+    } else {
+      tvUpNextThumb.classList.add('hidden');
+    }
+    tvUpNext?.classList.remove('hidden');
+    nextTicker.classList.add('hidden');
+  } else {
+    upNextVisible = false;
+    tvUpNext?.classList.add('hidden');
+    nextTicker.classList.toggle('hidden', queuedSongs.length === 0);
+  }
+}
+
+setInterval(updateUpNextBanner, 1000);
+
 function setPopoverOpen(next) {
   popoverOpen = Boolean(next);
   keyPopover.classList.toggle('hidden', !popoverOpen);
   btnKeyMenu.setAttribute('aria-expanded', String(popoverOpen));
   if (popoverOpen) {
+    if (searchPopoverOpen) setSearchPopoverOpen(false);
     topHud.classList.remove('faded');
     if (hudFadeTimer) clearTimeout(hudFadeTimer);
     renderKeyControls(clampPitch(roomData?.playback?.pitchSemitones), isBridgeEffective());
@@ -562,10 +879,11 @@ function applyRoomState(state) {
 
   if (queuedSongs.length > 0) {
     nextText.textContent = queuedSongs.slice(0, 3).map((q, i) => `${i + 1}. ${q.title}`).join('   /   ');
-    nextTicker.classList.remove('hidden');
+    nextTicker.classList.toggle('hidden', upNextVisible || !song);
   } else {
     nextTicker.classList.add('hidden');
   }
+  updateUpNextBanner();
 
   if (!song) {
     if (loadedQueueId !== null && ytReady && ytPlayer) {
@@ -820,6 +1138,25 @@ if (btnCopyExtUrl) {
   });
 }
 
+btnTvSearch?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setSearchPopoverOpen(!searchPopoverOpen);
+});
+btnTvSearchClose?.addEventListener('click', () => setSearchPopoverOpen(false));
+tvSearchForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (tvLiveSearchTimer) {
+    clearTimeout(tvLiveSearchTimer);
+    tvLiveSearchTimer = null;
+  }
+  clearTvSuggestions();
+  runTvSearch();
+});
+tvSearchInput?.addEventListener('input', scheduleTvTypeahead);
+tvSearchInput?.addEventListener('search', () => {
+  if (!tvSearchInput.value.trim()) clearTvSearch();
+});
+
 btnKeyMenu.addEventListener('click', (e) => {
   e.stopPropagation();
   setPopoverOpen(!popoverOpen);
@@ -832,9 +1169,11 @@ for (const btn of presetButtons) {
 }
 
 document.addEventListener('click', (e) => {
-  if (!popoverOpen) return;
-  if (!keyPopover.contains(e.target) && !btnKeyMenu.contains(e.target)) {
+  if (popoverOpen && !keyPopover.contains(e.target) && !btnKeyMenu.contains(e.target)) {
     setPopoverOpen(false);
+  }
+  if (searchPopoverOpen && tvSearchPopover && !tvSearchPopover.contains(e.target) && !btnTvSearch?.contains(e.target)) {
+    setSearchPopoverOpen(false);
   }
 });
 
@@ -872,14 +1211,25 @@ window.addEventListener('keydown', (event) => {
       closeExtModal();
       return;
     }
+    if (searchPopoverOpen) {
+      setSearchPopoverOpen(false);
+      return;
+    }
     if (popoverOpen) {
       setPopoverOpen(false);
       return;
     }
   }
+  const tag = event.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) {
+    return;
+  }
   if (!unlocked || !roomData || !isValidRoomId(roomId)) return;
   const key = event.key.toLowerCase();
-  if (key === 'f') btnFullscreen.click();
+  if (event.key === '/') {
+    event.preventDefault();
+    setSearchPopoverOpen(true);
+  } else if (key === 'f') btnFullscreen.click();
   else if (key === 'q') btnToggleQr.click();
   else if (event.code === 'Space') {
     event.preventDefault();

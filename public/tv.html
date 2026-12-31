@@ -77,6 +77,13 @@
       <div class="tv-now-title" id="hud-title">รอเลือกเพลง</div>
     </div>
     <div class="tv-hud-right">
+      <button id="btn-tv-search" class="tv-search-trigger" type="button" aria-expanded="false" aria-controls="tv-search-popover" title="เพิ่มเพลงคาราโอเกะ (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <span>เพิ่มเพลง</span>
+      </button>
       <button id="btn-key-menu" class="key-trigger-btn" type="button" aria-expanded="false" aria-controls="tv-key-popover">
         <span id="key-live-dot" class="status-dot"></span>
         <span id="key-badge-text">คีย์ 0</span>
@@ -140,6 +147,28 @@
     </div>
   </div>
 
+  <!-- In-page Karaoke-Only Search Popover -->
+  <div id="tv-search-popover" class="tv-search-popover hidden" role="dialog" aria-label="ค้นหาเพลงคาราโอเกะ">
+    <div class="tv-search-head">
+      <div class="tv-search-head-title">
+        <span>เพิ่มเพลง</span>
+        <span class="tv-karaoke-tag">คาราโอเกะเท่านั้น</span>
+      </div>
+      <button id="btn-tv-search-close" class="popover-reset" type="button" aria-label="ปิด">ปิด</button>
+    </div>
+    <form id="tv-search-form" class="tv-search-form">
+      <input id="tv-search-input" class="input" type="search" placeholder="พิมพ์ชื่อเพลงหรือศิลปิน..." autocomplete="off">
+      <button id="btn-tv-search-submit" type="submit" class="btn btn-secondary tv-search-go-btn" aria-label="ค้นหา">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+      </button>
+    </form>
+    <div id="tv-suggest-list" class="tv-suggest-list hidden" role="listbox" aria-label="คำแนะนำชื่อเพลง"></div>
+    <div id="tv-search-results" class="tv-search-results hidden"></div>
+  </div>
+
   <!-- Compact Floating Pill when key shifted & bridge inactive -->
   <div id="tv-bridge-pill" class="tv-bridge-pill hidden" role="status" aria-live="polite">
     <span id="bridge-pill-text">ยังไม่เชื่อมเสียง</span>
@@ -168,9 +197,22 @@
 
   <!-- Bottom Ticker & Corner QR -->
   <div class="tv-bottom-bar">
-    <div id="tv-next-ticker" class="tv-next-ticker hidden">
-      <span class="tv-next-label">ถัดไป</span>
-      <span id="tv-next-text" class="tv-next-text"></span>
+    <div class="tv-bottom-left">
+      <div id="tv-up-next" class="tv-up-next hidden" role="status" aria-live="polite">
+        <img id="tv-up-next-thumb" class="tv-up-next-thumb hidden" alt="">
+        <div class="tv-up-next-body">
+          <div class="tv-up-next-eyebrow">
+            <span>เพลงถัดไป</span>
+            <span id="tv-up-next-eta" class="tv-up-next-eta"></span>
+          </div>
+          <div id="tv-up-next-title" class="tv-up-next-title"></div>
+          <div id="tv-up-next-sub" class="tv-up-next-sub"></div>
+        </div>
+      </div>
+      <div id="tv-next-ticker" class="tv-next-ticker hidden">
+        <span class="tv-next-label">ถัดไป</span>
+        <span id="tv-next-text" class="tv-next-text"></span>
+      </div>
     </div>
     <div id="tv-qr-corner" class="tv-qr-corner hidden">
       <img id="corner-qr-img" alt="QR Code">

@@ -9,6 +9,7 @@ import {
   updateRoomPlayback,
   removeQueueSong,
   bumpQueueSongToTop,
+  reorderQueueSongs,
   authFetch,
   isValidRoomId,
   extractRoomIdFromLocation,
@@ -20,6 +21,8 @@ const SVG_VOL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" str
 const SVG_MUTE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 const SVG_SEARCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 const SVG_SEARCH_SM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+const SVG_GRIP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
+const SVG_TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -102,6 +105,8 @@ let searchAbort = null;
 let suggestSeq = 0;
 let searchSeq = 0;
 let lastSearchedKey = '';
+let isDraggingQueue = false;
+let pendingListsRender = false;
 
 playPauseIcon.innerHTML = SVG_PLAY;
 btnMute.innerHTML = SVG_VOL;
@@ -385,7 +390,119 @@ function renderRoom() {
   btnMute.innerHTML = isMuted || volume === 0 ? SVG_MUTE : SVG_VOL;
 }
 
+function updateQueueNumbering() {
+  const rows = [...queueList.querySelectorAll('.song-item[data-id]')];
+  rows.forEach((row, idx) => {
+    const titleEl = row.querySelector('.song-title');
+    if (titleEl && row.dataset.rawTitle !== undefined) {
+      titleEl.textContent = `${idx + 1}. ${row.dataset.rawTitle}`;
+    }
+  });
+}
+
+function attachQueueDrag(handle, row) {
+  handle.addEventListener('pointerdown', (e) => {
+    if (queuedSongs.length <= 1) return;
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+
+    isDraggingQueue = true;
+    pendingListsRender = false;
+    let lastPointerY = e.clientY;
+    let offsetY = 0;
+    const prevOrder = queuedSongs.map((s) => s.id);
+    row.classList.add('dragging');
+    row.style.transform = 'translateY(0px)';
+
+    const onMove = (ev) => {
+      if (!isDraggingQueue) return;
+      ev.preventDefault();
+      const dy = ev.clientY - lastPointerY;
+      lastPointerY = ev.clientY;
+      offsetY += dy;
+      row.style.transform = `translateY(${offsetY}px)`;
+
+      const rowRect = row.getBoundingClientRect();
+      const rowCenter = rowRect.top + rowRect.height / 2;
+
+      const prev = row.previousElementSibling;
+      if (prev && prev.matches('.song-item[data-id]')) {
+        const prevRect = prev.getBoundingClientRect();
+        const prevCenter = prevRect.top + prevRect.height / 2;
+        if (rowCenter < prevCenter) {
+          const shift = rowRect.top - prevRect.top;
+          queueList.insertBefore(row, prev);
+          offsetY += shift;
+          row.style.transform = `translateY(${offsetY}px)`;
+          updateQueueNumbering();
+          return;
+        }
+      }
+
+      const next = row.nextElementSibling;
+      if (next && next.matches('.song-item[data-id]')) {
+        const nextRect = next.getBoundingClientRect();
+        const nextCenter = nextRect.top + nextRect.height / 2;
+        if (rowCenter > nextCenter) {
+          const shift = nextRect.bottom - rowRect.bottom;
+          queueList.insertBefore(next, row);
+          offsetY -= shift;
+          row.style.transform = `translateY(${offsetY}px)`;
+          updateQueueNumbering();
+        }
+      }
+    };
+
+    const onEnd = async () => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onEnd);
+      handle.removeEventListener('pointercancel', onEnd);
+      try {
+        handle.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore release errors
+      }
+      row.style.transform = '';
+      row.classList.remove('dragging');
+      isDraggingQueue = false;
+
+      const newIds = [...queueList.querySelectorAll('.song-item[data-id]')].map((el) => el.dataset.id);
+      const changed = newIds.length === prevOrder.length && newIds.some((id, i) => id !== prevOrder[i]);
+      if (changed) {
+        const byId = new Map(queuedSongs.map((s) => [s.id, s]));
+        queuedSongs = newIds.map((id) => byId.get(id)).filter(Boolean);
+        pendingListsRender = false;
+        renderLists();
+        try {
+          await reorderQueueSongs(roomId, newIds);
+          showToast('จัดลำดับคิวแล้ว', 'success');
+        } catch {
+          showToast('จัดลำดับไม่สำเร็จ', 'error');
+        }
+      } else if (pendingListsRender) {
+        pendingListsRender = false;
+        renderLists();
+      }
+    };
+
+    handle.addEventListener('pointermove', onMove, { passive: false });
+    handle.addEventListener('pointerup', onEnd);
+    handle.addEventListener('pointercancel', onEnd);
+  });
+}
+
 function renderLists() {
+  if (isDraggingQueue) {
+    pendingListsRender = true;
+    return;
+  }
   queueCount.textContent = String(queuedSongs.length);
   queueList.innerHTML = '';
   if (queuedSongs.length === 0) {
@@ -397,6 +514,17 @@ function renderLists() {
     queuedSongs.forEach((item, idx) => {
       const row = document.createElement('div');
       row.className = 'song-item';
+      row.dataset.id = item.id;
+      row.dataset.rawTitle = item.title;
+
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'drag-handle';
+      handle.setAttribute('aria-label', 'ลากเพื่อจัดลำดับ');
+      handle.title = 'ลากเพื่อจัดลำดับ';
+      handle.disabled = queuedSongs.length <= 1;
+      handle.innerHTML = SVG_GRIP;
+      attachQueueDrag(handle, row);
 
       const img = document.createElement('img');
       img.className = 'song-thumb';
@@ -423,17 +551,33 @@ function renderLists() {
         upBtn.addEventListener('click', () => bumpQueueSongToTop(roomId, item.id, queuedSongs).catch(() => {}));
         actions.appendChild(upBtn);
       }
-      if (currentUser && (item.requestedByUid === currentUser.uid || roomData?.ownerId === currentUser.uid)) {
-        const delBtn = document.createElement('button');
-        delBtn.className = 'mini-btn danger';
-        delBtn.type = 'button';
-        delBtn.textContent = 'ลบ';
-        delBtn.addEventListener('click', () => removeQueueSong(roomId, item.id).catch(() => {}));
-        actions.appendChild(delBtn);
-      }
 
       meta.append(title, sub, actions);
-      row.append(img, meta);
+      row.append(handle, img, meta);
+
+      if (currentUser) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'queue-del-btn';
+        delBtn.type = 'button';
+        delBtn.setAttribute('aria-label', 'ลบออกจากคิว');
+        delBtn.title = 'ลบออกจากคิว';
+        delBtn.innerHTML = SVG_TRASH;
+        delBtn.addEventListener('click', async () => {
+          const prevQueue = queuedSongs;
+          queuedSongs = queuedSongs.filter((s) => s.id !== item.id);
+          renderLists();
+          try {
+            await removeQueueSong(roomId, item.id);
+            showToast('ลบเพลงแล้ว', 'success');
+          } catch {
+            queuedSongs = prevQueue;
+            renderLists();
+            showToast('ลบเพลงไม่สำเร็จ', 'error');
+          }
+        });
+        row.appendChild(delBtn);
+      }
+
       queueList.appendChild(row);
     });
   }
@@ -482,6 +626,30 @@ function renderLists() {
       actions.appendChild(againBtn);
       meta.append(title, sub, actions);
       row.append(img, meta);
+
+      if (currentUser) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'queue-del-btn';
+        delBtn.type = 'button';
+        delBtn.setAttribute('aria-label', 'ลบออกจากประวัติ');
+        delBtn.title = 'ลบออกจากประวัติ';
+        delBtn.innerHTML = SVG_TRASH;
+        delBtn.addEventListener('click', async () => {
+          const prevHist = historySongs;
+          historySongs = historySongs.filter((s) => s.id !== item.id);
+          renderLists();
+          try {
+            await removeQueueSong(roomId, item.id);
+            showToast('ลบออกจากประวัติแล้ว', 'success');
+          } catch {
+            historySongs = prevHist;
+            renderLists();
+            showToast('ลบไม่สำเร็จ', 'error');
+          }
+        });
+        row.appendChild(delBtn);
+      }
+
       historyList.appendChild(row);
     });
   }

@@ -647,3 +647,27 @@ export async function deleteRoom(roomId) {
     handleFirestoreError(err, OperationType.DELETE, `rooms/${roomId}`);
   }
 }
+
+export async function reorderQueueSongs(roomId, orderedIds) {
+  if (!isValidRoomId(roomId)) {
+    throw new Error('รหัสห้องไม่ถูกต้อง');
+  }
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) return;
+  const { db } = await getFirebaseClients();
+  const baseOrder = Math.max(1000, Date.now() - orderedIds.length * 1000);
+  try {
+    for (let i = 0; i < orderedIds.length; i += 450) {
+      const batch = writeBatch(db);
+      const chunk = orderedIds.slice(i, i + 450);
+      chunk.forEach((id, offset) => {
+        batch.update(doc(db, 'rooms', roomId, 'queue', id), {
+          order: baseOrder + (i + offset) * 1000,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `rooms/${roomId}/queue`);
+  }
+}

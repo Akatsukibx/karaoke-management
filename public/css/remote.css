@@ -593,6 +593,68 @@ body.remote-body a {
   font-size: 0.84rem;
 }
 
+.drag-handle {
+  width: 26px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 6px;
+  margin-left: -4px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.drag-handle:hover,
+.drag-handle:active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.drag-handle:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.song-item.dragging {
+  position: relative;
+  z-index: 15;
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+  opacity: 0.96;
+}
+
+.song-item.dragging .drag-handle {
+  cursor: grabbing;
+  color: var(--text);
+}
+
+.queue-del-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.queue-del-btn:hover,
+.queue-del-btn:active {
+  background: rgba(224, 93, 93, 0.14);
+  border-color: rgba(224, 93, 93, 0.45);
+  color: var(--danger);
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;

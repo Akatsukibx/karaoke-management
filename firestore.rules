@@ -42,7 +42,7 @@ rules_version = '2';
 //   - get, list: signed-in room member
 //   - create: signed-in room member with requestedByUid == uid, createdAt/updatedAt == request.time
 //   - update: signed-in room member (status, order, updatedAt only; resource.data.status == 'queued')
-//   - delete: signed-in room owner, or room member who created the item
+//   - delete: signed-in room member (collaborative party queue; any member may remove queued or played songs)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -241,8 +241,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'order', 'updatedAt'])
           && request.resource.data.updatedAt == request.time;
 
-        allow delete: if isAuthenticated()
-          && (isRoomOwner(roomId) || (isRoomMember(roomId) && resource.data.requestedByUid == request.auth.uid));
+        allow delete: if isAuthenticated() && isRoomMember(roomId);
       }
     }
 
